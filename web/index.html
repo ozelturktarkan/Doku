@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="doku" content="__DOKU_TOKEN__">
+<title>Doku • Veri Atölyesi</title>
+<link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css">
+<script src="/icons.js" defer></script><script src="/app.js" defer></script>
+</head>
+<body>
+<aside id="side">
+ <div class="brand"><img src="/logo.svg" width="33" height="33" alt="">Doku</div>
+ <button class="primary open" data-act="import" data-icon="plus">Dosya aç</button>
+ <div class="cap">Çalışma alanı</div>
+ <nav>
+  <button class="active" data-act="table" data-icon="table">Veri tablosu</button>
+  <button data-act="replace" data-icon="replace">Bul ve değiştir</button>
+  <button data-act="fields" data-icon="columns">Alan yönetimi</button>
+  <button data-act="quality" data-icon="quality">Kalite kontrolü<span id="badge"></span></button>
+  <button data-act="compare" data-icon="compare">Karşılaştır</button>
+ </nav>
+ <div class="cap split">Dosyalar <button class="icon" data-act="import" data-icon="plus" title="Dosya aç"></button></div>
+ <div id="files"></div>
+ <div class="sidefoot">
+  <button data-act="guide" data-icon="info">Kullanım rehberi</button>
+  <button data-act="settings" data-icon="settings">Ayarlar</button>
+  <button data-act="theme" data-icon="moon">Tema değiştir</button>
+  <div class="local"><i></i>Yerel çalışma modu</div>
+ </div>
+</aside>
+<main>
+ <header>
+  <button class="icon" data-act="panel" data-icon="panel" title="Kenar çubuğu"></button>
+  <div class="crumb">Çalışma alanı<span data-icon="right"></span><b>Veri tablosu</b></div>
+  <div class="grow"></div>
+  <button class="ghost" disabled id="undo" data-act="undo" data-icon="undo">Geri al</button>
+  <button class="ai" data-act="ai" data-icon="ai">Yapay zekâya sor</button>
+  <button class="primary" data-act="export" data-icon="export">Dışa aktar</button>
+ </header>
+ <section class="workspace">
+  <div id="heading" class="line"></div>
+  <div id="metrics"></div>
+  <div class="line tools">
+   <div id="searchbox"><span data-icon="search"></span><input id="query" type="search" placeholder="Tüm alanlarda ara…" autocomplete="off" aria-label="Tüm alanlarda ara"><kbd>Ctrl K</kbd><button class="icon" data-act="search" data-icon="arrow" title="Ara"></button></div>
+   <button data-act="filter" data-icon="filter" id="filter">Filtrele</button>
+   <button data-act="new" data-icon="plus" id="add">Kayıt ekle</button>
+   <div class="grow"></div>
+   <button class="icon" data-act="view" data-icon="settings" title="Görünüm ayarları"></button>
+   <div class="group"><button class="icon" data-act="grid" data-icon="table" title="Tablo"></button><button class="icon" data-act="code" data-icon="code" title="JSON görünümü"></button></div>
+  </div>
+  <div id="context"></div>
+  <div id="gridbox"><div id="grid"></div><footer id="pager"></footer></div>
+ </section>
+</main>
+<dialog id="modal"></dialog>
+<dialog id="busy"></dialog>
+<div id="toast" role="status"></div><div id="drag">Dosyayı buraya bırakın</div>
+<datalist id="paths"></datalist><datalist id="names"></datalist>
+</body></html>

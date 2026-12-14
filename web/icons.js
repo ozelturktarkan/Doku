@@ -1,0 +1,36 @@
+const paths = {
+ plus:'M12 5v14M5 12h14', close:'m6 6 12 12M6 18 18 6', left:'m15 6-6 6 6 6',right:'m9 6 6 6-6 6',down:'m6 9 6 6 6-6',
+ first:'M5 5v14m13-13-6 6 6 6', last:'M19 5v14M6 6l6 6-6 6',
+ panel:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 4v16',
+ table:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M3 10h18M3 15h18M10 10v10',
+ file:'M14 3H6q-2 0-2 2v14q0 2 2 2h12q2 0 2-2V9zM14 3v6h6M8 13h8m-8 4h5',
+ folder:'M3 8h17q2 0 1.7 2l-2 8Q19.5 20 17 20H5q-2 0-2-2V6q0-2 2-2h5l3 4',
+ open:'M3 18V6q0-2 2-2h5l3 3h6q2 0 2 2M3 18l3-7h16l-3 9H4z',
+ replace:'M15 9a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM13 13l7 7M16 4h5v5M21 4l-4 4M8 20H3v-5m0 5 4-4',
+ columns:'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M9 4v16M15 4v16',
+ quality:'M12 3 4 6v6q0 6 8 10 8-4 8-10V6zM8.5 12l2.5 2.5 5-5',
+ compare:'M9 3H5q-2 0-2 2v14q0 2 2 2h4zM15 3h4q2 0 2 2v14q0 2-2 2h-4z',
+ settings:'M3 6h4m4 0h10M3 12h11m4 0h3M3 18h5m4 0h9M11 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM18 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM12 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+ undo:'m9 4-6 6 6 6m-6-6h11c4 0 7 3 7 8v1',
+ ai:'M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6m-3-3h6m-2 11v5m-2.5-2.5h5',
+ export:'M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4',
+ upload:'M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4',
+ search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
+ filter:'M3 5h18M6 12h12m-9 7h6',
+ json:'M9 3Q6 3 6 6v3q0 3-3 3 3 0 3 3v3q0 3 3 3M15 3q3 0 3 3v3q0 3 3 3-3 0-3 3v3q0 3-3 3',
+ layers:'m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+ check:'m4 12 5 5L20 6', select:'M19 12v6q0 2-2 2H6q-2 0-2-2V6q0-2 2-2h10M9 11l3 3 9-9',
+ warn:'M10.4 4Q12 1 13.6 4l8 14Q23 21 20 21H4q-3 0-1.6-3zM12 9v5m0 3v.2',
+ hash:'M10 3 6 21M18 3l-4 18M4 9h17M3 15h17',
+ text:'M4 7V4h16v3M12 4v16m-4 0h8', tag:'M3 3h9l10 10-9 9L3 12zM9 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+ more:'M5 12h.1m6.9 0h.1m6.9 0h.1', edit:'m14 5 5 5M4 15 16 3q1-1 2 0l3 3q1 1 0 2L9 20l-6 1z',
+ trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+ copy:'M8 8h13v13H8zM4 16H3V3h13v1', code:'M7 6 1 12l6 6m10-12 6 6-6 6M14 3l-4 18',
+ db:'M3 6a9 3 0 1 0 18 0 9 3 0 1 0-18 0M3 6v12a9 3 0 0 0 18 0V6M3 12a9 3 0 0 0 18 0',
+ moon:'M20 15A9 9 0 0 1 9 4 9 9 0 1 0 20 15Z', chart:'M4 20V10m6 10V4m6 16v-7m5 7H2',
+ info:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v6m0-10v.5',
+ arrow:'M4 12h16m-7-7 7 7-7 7', rows:'M4 5h16v5H4zM4 14h16v5H4z'
+}
+function ic(name,size=18){
+ return '<svg aria-hidden="true" viewBox="0 0 24 24" width="'+size+'" height="'+size+'" fill="none" stroke="currentColor" stroke-width="'+(name==='more'?3.6:1.8)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>'
+}

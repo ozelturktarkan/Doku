@@ -1,0 +1,521 @@
+;(() => {
+'use strict'
+const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s))
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const fmt=n=>Number(n).toLocaleString('tr-TR')
+const j=x=>JSON.stringify(x,null,2), val=id=>$('#'+id)?.value??'', on=id=>!!$('#'+id)?.checked
+const apiHeaders={'X-Doku':$('meta[name=doku]').content}
+const modal=$('#modal'), busy=$('#busy'), sel=new Set()
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const saved=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}}
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v))
+let m=null, data={}, files=[], output='', start=0, size=saved('size',50), mode='grid', hidden=[], config=saved('model',{kind:'openai',url:'http://127.0.0.1:1234',name:''}), sessionKey='', uploadFile=null, currentJob, timer, editId, editValue, editorMode, lastPage=0
+const btn=(act,label,icon='',cls='',attr='')=>`<button type="button" data-act="${act}" class="${cls}" ${attr}>${icon?ic(icon,16):''}${esc(label)}</button>`
+const icon=(act,name,title,attr='')=>btn(act,'',name,'icon ghost',`title="${esc(title)}" aria-label="${esc(title)}" ${attr}`)
+const opt=(arr,v)=>arr.map(a=>{const [k,t]=Array.isArray(a)?a:[a,a];return `<option value="${esc(k)}" ${String(v)===String(k)?'selected':''}>${esc(t)}</option>`}).join('')
+const select=(id,title,arr,v,attr='')=>`<label>${esc(title)}<select id="${id}" ${attr}>${opt(arr,v)}</select></label>`
+const input=(id,title,v='',placeholder='',attr='')=>`<label>${esc(title)}<input id="${id}" value="${esc(v)}" placeholder="${esc(placeholder)}" ${attr}></label>`
+const area=(id,title,v='',rows=4,mono=false)=>`<label>${esc(title)}<textarea id="${id}" rows="${rows}" class="${mono?'mono':''}" spellcheck="false">\n${esc(v)}</textarea></label>`
+const check=(id,t,checked=false)=>`<label class="check"><input id="${id}" type="checkbox" ${checked?'checked':''}>${esc(t)}</label>`
+const field=(title='Alan yolu',v='',id='field',ph='Tüm alanlar')=>input(id,title,v,ph,'list="paths" autocomplete="off"')
+const note=t=>`<div class="note">${t}</div>`
+const help=t=>`<div class="help">${t}</div>`
+const two=(a,b)=>`<div class="two">${a+b}</div>`
+const buttons=(act,text,preview=false,name='check')=>btn('close','Vazgeç','','ghost')+(preview?btn('preview','Önizle','search'):'')+btn(act,text,name,'primary')
+const keys=m=>m.columns.map(k=>k==='\\e'?'':k.replace(/\\(.)/g,'$1'))
+const paths=()=>Object.keys(m?.fields||{})
+const nameFor=k=>k===''?'\\e':k.replace(/[\\.\[\]]/g,'\\$&')
+const modelInfo=()=>({...config,key:sessionKey})
+const current=()=>({id:m?.id,rev:m?.rev})
+const scope=()=>({scope:val('scope')||'all',filterId:m?.filter?.id,ids:[...sel]})
+const scopeUI=()=>select('scope','Kapsam',[...(sel.size?[['selected','Seçili kayıtlar · '+fmt(sel.size)]]:[]),...(m.filter?[['filter','Filtre sonuçları · '+fmt(m.filter.count)]]:[]),['all','Tüm kayıtlar · '+fmt(m.count)]])
+const pathHelp=()=>help('İç içe alan örnekleri <code>messages[].content</code> ve <code>messages[0].content</code>.')
+function toast(t){clearTimeout(timer);$('#toast').textContent=t;$('#toast').className='show';timer=setTimeout(()=>$('#toast').className='',4300)}
+function error(ex){const t=ex.message||String(ex);if(modal.open){$('#error').textContent=t}else toast(t)}
+function dialog(title,ico,html,footer='',wide=false){
+ modal.className=wide?'wide':''
+ modal.innerHTML=`<div class="dhead"><span class="tile">${ic(ico)}</span><h2>${esc(title)}</h2>${icon('close','close','Kapat','autofocus')}</div><div class="content">${html}<div id="result"></div></div><div id="error" class="error" role="alert"></div><div class="dfoot">${footer||btn('close','Kapat')}</div>`
+ if(!modal.open)modal.showModal()
+}
+function result(html){$('#result').innerHTML=html;$('#result').scrollIntoView({block:'nearest'})}
+function close(){modal.close()}
+async function api(cmd,p={}){
+ const res=await fetch('/api',{method:'POST',headers:{...apiHeaders,'Content-Type':'application/json'},body:JSON.stringify({cmd,...p})})
+ const a=await res.json()
+ if(!res.ok)throw Error(a.error)
+ return a
+}
+function status(label='İşlem başlıyor…'){
+ busy.innerHTML=`<div class="flex"><span class="tile">${ic('layers')}</span><h2 id="jobLabel">${esc(label)}</h2></div><progress max="100"></progress><div class="line"><span class="muted grow" id="jobCount"></span>${btn('cancel','İptal et')}</div>`
+ if(!busy.open)busy.showModal()
+}
+function progress({label,done,total,pct}){
+ $('#jobLabel').textContent=label
+ $('#jobCount').textContent=fmt(done)+(total?' / '+fmt(total):' kayıt')
+ if(total||pct!=null)$('progress').value=pct??(100*done/total)
+}
+busy.oncancel=e=>e.preventDefault()
+async function job(action,p={},resume=null){
+ status()
+ try{
+  currentJob=resume||(await api('start',{...current(),action,...p})).job
+  while(true){
+   await sleep(230)
+   const info=await api('status',{job:currentJob})
+   if(info.finished){
+    if(info.error)throw Error(info.error)
+    return info.result
+   }
+   if(info.progress)progress(info.progress)
+  }
+ }finally{busy.close();currentJob=null}
+}
+async function catalog(){
+ const info=await api('list')
+ files=info.files;output=info.out
+ return info.active
+}
+async function load(id,reset=true){
+ await catalog()
+ const file=files.find(f=>f.id===id)||files[0]
+ if(reset){sel.clear();start=0;$('#query').value=''}
+ m=file?await api('meta',{id:file.id}):null
+ if(m){
+  save('current',m.id)
+  hidden=saved('hidden'+m.id,[])
+  $('#paths').innerHTML=opt(paths())
+  $('#names').innerHTML=opt(keys(m))
+  $('#query').value=m.filter?.rules?.length===1&&m.filter.rules[0].op==='contains'&&!m.filter.rules[0].field?m.filter.rules[0].term:''
+ }
+ renderMeta()
+ await page()
+}
+function renderMeta(){
+ $('#files').innerHTML=files.map(f=>`<button data-act="load" data-id="${f.id}" class="${f.id===m?.id?'current':''}" title="${esc(f.name)}">${ic(['json','jsonl','ndjson'].includes(f.format)?'json':'file',16)}<span>${esc(f.name)}</span></button>`).join('')
+ $('#undo').disabled=!m?.undo
+ $('#undo').title=m?.undo?'Son değişikliği geri al · '+fmt(m.undo.changed)+' kayıt':'Geri alınabilecek işlem yok'
+ $('#badge').textContent=m?.issues?fmt(m.issues):''
+ $('#heading').innerHTML=m?`<h1 class="ellipsis" title="${esc(m.name)}">${esc(m.name)}</h1><span class="pill">${esc(m.format.toUpperCase())}</span>${m.demo?'<span class="sample">Örnek veri</span>':''}${icon('info','more','Dosya ayrıntıları')}`:'<h1>Veri tablosu</h1>'
+ $('#metrics').innerHTML=[['layers','Toplam kayıt',m?.count,'info'],['columns','Alan sayısı',m?.columns.length,'fields'],['warn','Sorunlu kayıt',m?.issues,'quality'],['select','Seçili kayıt',sel.size,'selection']].map(([ico,title,n,act],i)=>`<div class="metric m${i}" data-act="${act}" role="button" tabindex="0"><span class="tile">${ic(ico,22)}</span><div><small>${title}</small><strong ${i===3?'id="selectedCount"':''}>${fmt(n||0)}</strong></div></div>`).join('')
+}
+function context(){
+ $('#selectedCount').textContent=fmt(sel.size)
+ $('#filter').classList.toggle('active',!!m?.filter)
+ $('#context').innerHTML=(m?.filter?btn('filter',fmt(m.filter.count)+' eşleşme · '+m.filter.rules.length+' koşul','filter','tinted')+btn('clear','Filtreyi kaldır','close'):'')+(sel.size?`<span class="grow"></span>${btn('ai',fmt(sel.size)+' kaydı işle','ai','ai')}${btn('compare','Karşılaştır','compare')}${btn('delete','Sil','trash','danger')}${icon('deselect','close','Seçimi temizle')}`:'')
+ const boxes=$$('#grid input[data-r]')
+ for(const box of boxes){
+  box.checked=sel.has(+box.dataset.r)
+  box.closest('tr').classList.toggle('chosen',box.checked)
+ }
+ const all=$('#selectPage')
+ if(all){
+  const n=boxes.filter(b=>b.checked).length
+  all.indeterminate=n>0&&n<boxes.length;all.checked=n===boxes.length
+ }
+}
+async function page(offset=start){
+ const req=++lastPage
+ const d=m?await api('page',{id:m.id,start:offset,size,visible:keys(m).filter(k=>!hidden.includes(k)).slice(0,120)}):{total:0,rows:[],start:0}
+ if(req!==lastPage)return
+ if(m&&d.rev!==m.rev)return load(m.id)
+ data=d;start=d.start
+ render()
+}
+const isScore=k=>/^(puan|score|quality|kalite)$/i.test(k)
+const isCat=k=>/^(kategori|category|type|tür|etiket|dil|role|durum|language|task_type)$/i.test(k)
+function cell(k,v){
+ if(v==null||v==='')return '<span class="muted">—</span>'
+ const t=typeof v==='object'?JSON.stringify(v):String(v)
+ if(isScore(k)&&typeof v==='number'&&v>=0&&v<=100)return `<span class="score"><span class="bar"><i style="width:${v}%;background:${v>=85?'#22ae85':v>=70?'#e5a539':'#ed7764'}"></i></span>${v}</span>`
+ if(isCat(k)){
+  const palette=['Bilim','Teknoloji','Kültür','Doğa','Tarih','Müzik']
+  const idx=palette.includes(t)?palette.indexOf(t):[...t].reduce((n,c)=>n+c.charCodeAt(0),0)%6
+  return `<span class="chip c${idx}">${esc(t)}</span>`
+ }
+ return esc(t)
+}
+function jsoncolor(s){
+ return esc(s).replace(/(&quot;.*?&quot;)(:)?/g,(_,str,key)=>`<span class="${key?'key':'str'}">${str}</span>${key||''}`)
+}
+function render(){
+ const {rows,total}=data
+ for(const k of ['grid','code'])$('button[data-act="'+k+'"]').classList.toggle('active',mode===k)
+ const cols=mode==='grid'&&m?keys(m).filter(k=>!hidden.includes(k)):[]
+ const columns=cols.slice(0,120).map(k=>{
+  const v=rows.find(x=>Object.hasOwn(x.data,k))?.data[k]
+  const width=k==='id'?98:isCat(k)?130:isScore(k)?112:typeof v==='number'?114:0
+  return {k,width,ico:isCat(k)?'tag':typeof v==='number'||k==='id'?'hash':typeof v==='object'?'json':'text'}
+ })
+ const min=columns.reduce((n,c)=>n+(c.width||175),m?.max>99999?179:142)
+ const head=columns.length?columns.map(({k,width,ico})=>`<th ${width?'style="width:'+width+'px"':''}><button data-act="column" data-key="${esc(k)}" title="${esc(k)} · Alan işlemleri">${ic(ico,15)}<span class="ellipsis">${esc(k||'(boş)')}</span>${ic('down',12)}</button></th>`).join(''):'<th>JSON</th>'
+ $('#grid').innerHTML=rows.length?`<table style="min-width:${Math.max(min,460)}px"><thead><tr><th class="sel" style="width:44px"><input type="checkbox" id="selectPage" title="Bu sayfayı seç" aria-label="Bu sayfayı seç"></th><th class="num" style="width:${m.max>99999?94:m.max>999?74:51}px">#</th>${head}<th style="width:47px"></th></tr></thead><tbody>${rows.map(row=>`<tr data-row="${row.r}"><td class="sel"><input type="checkbox" data-r="${row.r}" aria-label="${row.r}. kaydı seç"></td><td class="num">${row.err?' <span class="warn" title="'+esc(row.err)+'">'+ic('warn',12)+fmt(row.r)+'</span>':fmt(row.r)}</td>${columns.length?columns.map(({k})=>`<td class="${k==='id'?'code':''}">${cell(k,Object.hasOwn(row.data,k)?row.data[k]:null)}</td>`).join(''):`<td class="jsonline">${jsoncolor(row.raw)}</td>`}<td class="sel">${btn('edit','','edit','cellbtn',`title="Kayıt ${row.r} · düzenle" data-r="${row.r}"`)}</td></tr>`).join('')}</tbody></table>`:`<div class="empty">${ic(m?.filter?'search':'folder',34)}<h2>${m?.filter?'Eşleşen kayıt yok':'Henüz kayıt yok'}</h2>${m?.filter?btn('clear','Filtreyi kaldır'):btn('import','Dosya aç','plus','primary')}</div>`
+ $('#grid').scrollTop=0
+ const pages=Math.max(1,Math.ceil(total/size)),pos=Math.floor(start/size)+1
+ const nav=(act,ico,title,disabled)=>icon(act,ico,title,disabled?'disabled':'')
+ $('#pager').innerHTML=`<span>${total?fmt(start+1)+'–'+fmt(start+rows.length)+' / ':''}${fmt(total)} kayıt</span><span class="grow"></span><span class="caption">Sayfa başına</span><select id="size" aria-label="Sayfa başına">${opt([15,25,50,100],size)}</select>${nav('first','first','İlk sayfa',pos===1)}${nav('prev','left','Önceki sayfa',pos===1)}<input id="goto" type="number" min="1" max="${pages}" value="${pos}" title="Sayfa numarasını yazıp Enter tuşuna basın"><span>/ ${fmt(pages)}</span>${nav('next','right','Sonraki sayfa',pos===pages)}${nav('last','last','Son sayfa',pos===pages)}`
+ context()
+}
+
+const formats=['jsonl','json','txt','md','csv','tsv','ndjson','markdown']
+function openFile(file=null){
+ uploadFile=null
+ dialog('Dosya aç','open',`<label class="drop">${ic('upload',30)}<strong id="fileName">Dosya seçin veya buraya bırakın</strong><small>JSONL, JSON, TXT, MD, CSV, TSV, NDJSON</small><input id="file" type="file" accept="${formats.map(f=>'.'+f).join(',')}"></label>${input('source','Veya bilgisayardaki tam dosya yolu','','C:\\Veriler\\egitim.jsonl')}${two(select('format','Dosya biçimi',formats.map(x=>[x,x.toUpperCase()])),select('encoding','Metin kodlaması',[['utf-8-sig','UTF-8'],['utf-16','UTF-16 (BOM)'],['cp1254','Windows-1254'],['iso8859-9','ISO-8859-9']]))}<div id="split" hidden>${select('mode','Her kayıt için',[['line','Bir satır'],['paragraph','Bir paragraf'],['heading','Bir Markdown bölümü'],['full','Tüm dosya']])}</div>${note('Kaynak dosya değişmez. Çalışma kopyası yerel diskte saklanır. Büyük dosyalarda tam yolu girmek geçici yükleme kopyasını önler.') }`,buttons('ingest','Dosyayı aç',false,'open'))
+ if(file)pickFile(file)
+}
+function detect(name){
+ const ext=name.trim().replaceAll('"','').split('.').pop().toLowerCase()
+ if(formats.includes(ext))$('#format').value=ext
+ $('#split').hidden=!['txt','md','markdown'].includes(val('format'))
+ $('#mode').value=['md','markdown'].includes(val('format'))?'heading':'line'
+}
+function pickFile(f){if(!f)return;uploadFile=f;$('#source').value='';$('#fileName').textContent=f.name;detect(f.name)}
+let xhr
+function upload(file){
+ return new Promise((ok,no)=>{
+  xhr=new XMLHttpRequest()
+  xhr.open('POST','/upload');xhr.setRequestHeader('X-Doku',apiHeaders['X-Doku'])
+  xhr.upload.onprogress=e=>{if(e.lengthComputable)progress({done:Math.round(e.loaded/1048576),total:Math.ceil(e.total/1048576),label:'Yerel diske kopyalanıyor · MiB'})}
+  xhr.onload=()=>{try{const r=JSON.parse(xhr.responseText);r.upload?ok(r.upload):no(Error(r.error))}catch{no(Error('Yükleme tamamlanamadı.'))}}
+  xhr.onerror=xhr.onabort=()=>no(Error('Yükleme durduruldu.'))
+  xhr.send(file)
+ })
+}
+async function ingest(){
+ const p={source:val('source'),format:val('format'),mode:val('mode'),encoding:val('encoding')}
+ if(!p.source.trim()){
+  if(!uploadFile)throw Error('Bir dosya seçin veya tam yolunu girin.')
+  status('Yükleniyor')
+  try{p.upload=await upload(uploadFile);p.name=uploadFile.name}finally{busy.close();xhr=null}
+ }
+ const info=await job('import',p)
+ close();uploadFile=null
+ await load(info.id)
+ toast(fmt(info.count)+' kayıt açıldı'+(info.issues?' · '+fmt(info.issues)+' sorunlu kayıt':''))
+}
+function info(){
+ dialog('Dosya ayrıntıları','file',`<h3>${esc(m.name)}</h3>${note(`${fmt(m.count)} kayıt · ${fmt(m.columns.length)} ana alan · ${fmt(paths().length)} alan yolu<br>Kaynak boyutu ${fmt(m.size)} bayt<br>Son değişiklik ${new Date(m.updated*1000).toLocaleString('tr-TR')}`)}${help('Çalışma kopyası kapatıp açtığınızda korunur. Kopyayı silmek kaynak dosyayı ve dışa aktarılan dosyaları etkilemez.') }`,btn('forget','Çalışma kopyasını sil','trash','danger')+btn('close','Kapat'))
+}
+function showView(){
+ dialog('Görünüm ayarları','settings',help('Tabloda ilk 120 görünür alan gösterilir. Alan gizlemek veriyi değiştirmez.')+`<div class="rowlist">${keys(m).map((k,i)=>`<div class="item">${check('col'+i,k,!hidden.includes(k))}</div>`).join('')}</div>`+btn('togglecols','Tümünü göster / gizle'),buttons('viewSave','Uygula'))
+}
+async function edit(r){
+ editId=r
+ const row=r?await api('row',{id:m.id,r}):null
+ const bad=row?.err?.startsWith('JSON ·')
+ const body=row?row.body:JSON.stringify(Object.fromEntries(keys(m).map(k=>[k,''])))
+ editValue=JSON.parse(body)
+ const exact=unsafeNumbers(editValue)
+ editorMode=bad||exact||!editValue||Array.isArray(editValue)||typeof editValue!=='object'||Object.keys(editValue).length>50||body.length>200000?'json':'form'
+ dialog(r?'Kayıt #'+fmt(r):'Kayıt ekle','edit',(row?.err?note('<span class="warn">'+esc(row.err)+'</span>'):'')+`<div class="line">${btn('form','Alanlar','columns','','id="asForm"')}${btn('raw','JSON','code','','id="asJson"')}<span class="grow"></span>${btn('copy','Kopyala','copy','ghost')}</div><div class="stack" id="editor"></div>`,(r?btn('removeRow','Sil','trash','danger')+'<span class="grow"></span>':'')+buttons('saveRow','Kaydet'),true)
+ fillEditor(bad?editValue._raw:exact?body:null)
+ if(exact)$('#asForm').disabled=true
+}
+function unsafeNumbers(x){
+ if(typeof x==='number')return Number.isInteger(x)&&!Number.isSafeInteger(x)
+ return !!x&&typeof x==='object'&&Object.values(x).some(unsafeNumbers)
+}
+function isChat(k,v){
+ return k==='messages'&&Array.isArray(v)&&v.length>0&&v.length<=100&&v.every(msg=>msg&&typeof msg.role==='string'&&typeof msg.content==='string')
+}
+function fillEditor(raw=null){
+ $('#asForm').classList.toggle('active',editorMode==='form')
+ $('#asJson').classList.toggle('active',editorMode==='json')
+ $('#editor').innerHTML=editorMode==='json'?area('body','JSON',raw??j(editValue),15,true):Object.entries(editValue).map(([k,v],i)=>{
+  if(isChat(k,v))return '<h3>Mesajlar · '+v.length+'</h3>'+v.map((msg,t)=>`<div class="bubble"><div class="flex"><b>#${t+1}</b>${input('role'+t,'Rol',msg.role)}</div>${area('content'+t,'İçerik',msg.content,Math.min(10,Math.max(2,Math.ceil(msg.content.length/75))))}</div>`).join('')+help('Diğer mesaj özellikleri korunur. Tüm yapıyı JSON görünümünden düzenleyebilirsiniz.')
+  const str=typeof v==='string',s=str?v:j(v)
+  return area('v'+i,k+(str?'':' · JSON'),s,Math.min(12,Math.max(2,s.split('\n').length,Math.ceil(s.length/80))),!str)
+ }).join('')||help('Alan eklemek için JSON görünümüne geçin.')
+}
+function getBody(){
+ if(editorMode==='json')return val('body')
+ return '{'+Object.keys(editValue).map((k,i)=>{
+  const v=editValue[k]
+  const s=isChat(k,v)?JSON.stringify(v.map((msg,t)=>({...msg,role:val('role'+t),content:val('content'+t)}))):typeof v==='string'?JSON.stringify(val('v'+i)):val('v'+i)
+  return JSON.stringify(k)+':'+s
+ }).join(',')+'}'
+}
+function switchEditor(which){
+ if(which===editorMode)return
+ const x=JSON.parse(getBody())
+ if(unsafeNumbers(x))throw Error('Büyük tamsayıların hassasiyetini korumak için mevcut görünümde kaydedin.')
+ if(which==='form'&&(!x||typeof x!=='object'||Array.isArray(x)||Object.keys(x).length>200))throw Error('Bu kayıt JSON görünümünde düzenlenebilir.')
+ editValue=x;editorMode=which;fillEditor()
+}
+const ops=[['contains','İçerir'],['excludes','İçermez'],['eq','Tam eşittir'],['blank','Boş veya eksik'],['missing','Alan yok'],['filled','Dolu'],['gte','≥ En az'],['lte','≤ En fazla'],['gt','> Büyük'],['lt','< Küçük'],['row','Kayıt no / aralık'],['issues','Sorunlu kayıt'],['broken','Bozuk JSON']]
+function addRule(rule={}){
+ const div=document.createElement('div');div.className='stack'
+ div.innerHTML=`<div class="rule"><label>Alan<input class="rf" list="paths" placeholder="Tüm alanlar" value="${esc(rule.field)}"></label><label>Koşul<select class="ro">${opt(ops,rule.op)}</select></label><label>Değer<input class="rt" value="${esc(rule.term)}"></label>${icon('minusRule','trash','Koşulu kaldır')}</div><div class="flex wrap">${[['regex','Regex'],['case','Büyük/küçük harf'],['whole','Tam sözcük']].map(([key,t])=>`<label class="check"><input type="checkbox" class="${key}" ${rule[key]?'checked':''}>${t}</label>`).join('')}</div>`
+ $('#rules').append(div);ruleState(div)
+}
+function ruleState(div){
+ const op=div.querySelector('.ro').value
+ div.querySelector('.rt').disabled=['missing','filled','blank','issues','broken'].includes(op)
+ div.querySelector('.rf').disabled=['issues','broken','row'].includes(op)
+ div.querySelector('.wrap').hidden=!['contains','excludes','eq'].includes(op)
+}
+function filter(rule){
+ dialog('Gelişmiş arama','filter',select('join','Eşleştirme',[['and','Tüm koşullar (VE)'],['or','En az bir koşul (VEYA)']],m.filter?.join)+'<div id="rules" class="stack"></div>'+btn('plusRule','Koşul ekle','plus')+pathHelp()+help('Regex ile düzenli ifadeler kullanabilirsiniz. Kayıt aralığı için 100-500 yazın. Arama tüm çalışma kopyasında yapılır.'),btn('clear','Filtreyi kaldır','','ghost')+btn('applyFilter','Sonuçları göster','search','primary'),true)
+ for(const t of rule?[rule]:m.filter?.rules||[{term:val('query')}])addRule(t)
+}
+function getRules(){
+ return $$('#rules>.stack').map(d=>{
+  const q=s=>d.querySelector('.'+s)
+  return {op:q('ro').value,field:q('rf').value,term:q('rt').value,regex:q('regex').checked,case:q('case').checked,whole:q('whole').checked}
+ })
+}
+async function search(rules,join='and'){
+ await job('filter',{rules,join})
+ close();await load(m.id)
+}
+function replace(k=''){
+ dialog('Bul ve değiştir','replace',scopeUI()+field('Aranacak alan',k)+two(area('term','Bul',val('query'),3),area('replacement','Şununla değiştir','',3))+`<div class="flex wrap">${check('regex','Regex')}${check('case','Büyük/küçük harf')}${check('whole','Tam sözcük')}</div>`+help('Metin değerlerinin tüm eşleşmeleri değiştirilir. Regex grupları için \\1, \\2 kullanın. Boş hedef eşleşmeyi siler. Bozuk JSON kayıtları atlanır.'),buttons('apply','Tümünü değiştir',true,'replace'),true)
+ modal.dataset.op='replace'
+}
+function fieldList(){
+ $('#allFields').innerHTML=paths().filter(k=>k.toLocaleLowerCase('tr').includes(val('findField').toLocaleLowerCase('tr'))).map(k=>{
+  const [n,rows,filled]=m.fields[k]
+  return `<div class="item"><span><b>${esc(k)}</b><br><small>${fmt(rows)} kayıt · ${fmt(filled)} dolu · ${fmt(n-filled)} boş · ${fmt(m.count-rows)} eksik</small></span>${btn('freq','Say','chart','',`data-path="${esc(k)}"`)}${btn('fieldEdit','Düzenle','edit','',`data-path="${esc(k)}"`)}</div>`
+ }).join('')||'<div class="item">Alan yok</div>'
+}
+function fields(){
+ dialog('Alan yönetimi','columns',`<div class="line"><h3>${fmt(m.columns.length)} ana alan · ${fmt(paths().length)} alan yolu</h3><span class="grow"></span>${btn('number','Sıralı ad ver','hash')}${btn('fill','Alan doldur','plus')}</div>${input('findField','Alanlarda ara','','Alan yolu')}<div class="rowlist" id="allFields"></div>${pathHelp()}${help('Sayılar tüm kayıtları kapsar. “Say” ile kapsam seçip benzersiz değerleri ve sıklıkları inceleyin.') }`,'',true)
+ fieldList()
+}
+function fieldEdit(k='',action='rename'){
+ const choices=[['rename','Alanı yeniden adlandır'],['move','Alan sırasını değiştir'],['number','Sıralı ad veya numara ver'],['fill','Boş alanları doldur'],['drop','Alanı kaldır']]
+ dialog('Alanı düzenle','columns',two(scopeUI(),select('operation','İşlem',choices,action))+field('Alan yolu',k,'field','Alan seçin veya yazın')+'<div id="options" class="stack"></div>'+pathHelp(),buttons('apply','Uygula',true))
+ editOptions()
+}
+function editOptions(){
+ const op=val('operation');modal.dataset.op=op
+ $('#options').innerHTML={
+  rename:input('target','Yeni anahtar adı')+help('Aynı adlı bir alan varsa işlem durur.'),
+  drop:note('Belirtilen alan, değeriyle birlikte kaldırılır.'),
+  move:two(input('target','Referans anahtar','','Örn. yanıt','list="names"'),select('after','Konum',[[0,'Önüne'],[1,'Arkasına']]))+help('Aynı nesnede bulunan iki anahtarın sırasını düzenler.'),
+  number:two(input('prefix','Ön ek','TR-'),input('suffix','Son ek'))+`<div class="three">${input('start','Başlangıç',1,'','type="number"')}${input('step','Artış',1,'','type="number"')}${input('pad','Basamak',5,'','type="number" min="0" max="30"')}</div>`+check('numeric','Sayı olarak yaz (ekleri ve basamak ayarını yoksay)')+help('Kayıt sırasına göre numara verir. Örneğin TR-00001, TR-00002. Eksik alanlar eklenir.'),
+  fill:area('value','Yeni değer')+check('typed','JSON değeri olarak yorumla')+help('Boş metin, null, boş dizi veya nesne ve eksik alanlar doldurulur.')
+ }[op]
+}
+function frequency(k){
+ dialog('Alan istatistikleri','chart',field('Alan yolu',k)+scopeUI(),buttons('count','Değerleri say',false,'chart'))
+}
+async function count(){
+ const r=await job('frequency',{...scope(),field:val('field')})
+ result(note(`<strong>${fmt(r.distinct)} benzersiz değer</strong> · ${fmt(r.count)} toplam · ${fmt(r.empty)} boş · ${fmt(r.missing)} eksik kayıt`)+'<h3>En sık görülen 50 değer</h3><div class="rowlist">'+r.top.map(([v,n])=>`<div class="item"><span>${esc(v)}</span><b>${fmt(n)}</b></div>`).join('')+'</div>')
+}
+function quality(){
+ const best=paths().find(isScore)||'puan'
+ dialog('Kalite kontrolü','quality',note(`<strong>${fmt(m.issues)} sorunlu kayıt</strong> · ${fmt(m.broken)} bozuk JSON satırı<br>Metinlerde kapanmamış tırnaklar ve eşleşmeyen parantezler otomatik taranır. Uyarılar bağlama göre hatalı olabilir.`)+two(btn('issues','Sorunları göster','warn'),btn('broken','Bozuk JSON','json'))+two(field('Puan alanı',best),input('threshold','En düşük puan',85,'','type="number"'))+btn('threshold','Eşiği geçenleri filtrele','filter')+two(field('Eksik değer aranacak alan',m.columns[0]||'','blankField'),`<div style="align-self:end">${btn('blank','Boşları bul','search')}</div>`)+help('Filtre sonuçlarını dışa aktarabilir veya modelle işleyebilirsiniz.'),btn('aiFill','Boşları doldurt','ai','ai')+btn('score','Yapay zekâ ile puanla','ai','primary'))
+}
+
+const pair=(a,b)=>`<div class="pair"><pre>${esc(a)}</pre><pre>${esc(b)}</pre></div>`
+const download=file=>`<a class="button primary" href="/download/${encodeURIComponent(file)}" download="${esc(file)}">${ic('export',16)} Dosyayı indir</a>`
+async function compare(){
+ const others=files.filter(f=>f.id!==m.id)
+ let header=''
+ if(sel.size===2){
+  const rows=await Promise.all([...sel].map(r=>api('row',{id:m.id,r})))
+  const [x,y]=rows.map(a=>JSON.parse(a.body))
+  header=`<h3>Seçilen kayıtlar · #${rows[0].r} ve #${rows[1].r}</h3>`
+  if([x,y].every(a=>a&&typeof a==='object'&&!Array.isArray(a))){
+   header+='<div class="stack">'+[...new Set([...Object.keys(x),...Object.keys(y)])].filter(k=>JSON.stringify(x[k])!==JSON.stringify(y[k])).map(k=>`<h3>${esc(k)}</h3>${pair(j(x[k])??'∅',j(y[k])??'∅')}`).join('')+'</div>'
+   if(!header.includes('<pre>'))header+=note('İki kayıt aynı.')
+  }else header+=pair(j(x),j(y))
+ }
+ dialog('Karşılaştır','compare',header+help('İki satırı karşılaştırmak için tabloda iki kayıt seçin. Dosyalar için aşağıdan ikinci çalışma kopyasını belirleyin.')+(others.length?select('other','Karşılaştırılacak dosya',others.map(f=>[f.id,f.name+' · '+fmt(f.count)+' kayıt']))+two(field('Eşleştirme anahtarı','','matchKey','Kayıt sırası'),field('Karşılaştırılacak alan'))+note('İki dosyanın tamamı karşılaştırılır. Anahtar kullanıyorsanız değerler dolu ve benzersiz olmalıdır. Tüm farklar JSONL olarak kaydedilir.'):'') ,btn('import','Dosya aç','open')+(others.length?btn('doCompare','Karşılaştır','compare','primary'):''),true)
+}
+async function doCompare(){
+ const r=await job('compare',{other:val('other'),key:val('matchKey'),field:val('field')})
+ const n=r.counts
+ result(note(`${fmt(n.same)} aynı · ${fmt(n.changed)} farklı · ${fmt(n.left)} yalnızca ilkinde · ${fmt(n.right)} yalnızca ikincide`)+download(r.file)+help('İlk 30 fark gösteriliyor.')+r.diff.map(d=>`<b>#${d.a??'–'} / #${d.b??'–'}</b>${pair(d.before,d.after)}`).join(''))
+}
+function exportUI(){
+ dialog('Dışa aktar','export',two(scopeUI(),select('format','Çıktı biçimi',formats.slice(0,6).map(k=>[k,k.toUpperCase()])))+input('basename','Dosya adı',m.name.replace(/\.[^.]+$/,'')+'_yeni')+'<div id="tpl" class="stack"></div>'+help('Dosyaya tarih ve benzersiz ek verilir. Kayıt klasörü '+esc(output)),buttons('doExport','Dışa aktar',true,'export'),true)
+ modal.dataset.op='export'
+ templateUI()
+}
+function templateUI(){
+ const type=val('format')
+ const structured=['json','jsonl'].includes(type)
+ $('#tpl').innerHTML=['csv','tsv'].includes(type)?note('Tüm ana alanlar sütun olur. Nesne ve diziler JSON metni olarak yazılır.'):`<div class="line"><h3>${structured?'JSON şeması':'Metin şablonu'}</h3><span class="grow"></span>${btn('example','Örnek yerleştir','code')}</div>${area('template','Boş bırakırsanız varsayılan biçim kullanılır.','',6,true)}<div class="flex wrap">${['@n','@row','@data',...paths().slice(0,10)].map(k=>btn('insert','{{'+k+'}}','','',`data-key="${esc(k)}"`)).join('')}</div>${help('Bir alanı {{text}} gibi ekleyin. {{@n}} çıktı sırası, {{@row}} kayıt numarası, {{@data}} kaydın tamamıdır. Eksik yol JSON’da null, metinde boş döner. '+(structured?'Değişkeni çift tırnakla yazın. Tek başına kullanıldığında özgün JSON türünü korur.':''))}`
+}
+function example(){
+ const t=val('format'),k=m.columns.includes('text')?'text':m.columns.includes('soru')?'soru':m.columns[0]||'@data'
+ $('#template').value=['json','jsonl'].includes(t)?j({id:'{{@n}}',messages:[{role:'user',content:'{{'+k+'}}'},...(m.columns.includes('yanıt')?[{role:'assistant',content:'{{yanıt}}'}]:[])]}):m.columns.map(k=>(t==='md'?'**'+k+'** · ':'')+'{{'+k+'}}').join(t==='md'?'\n\n':'\n')
+}
+async function doExport(preview){
+ const r=await job('export',{...scope(),format:val('format'),name:val('basename'),template:val('template'),preview})
+ if(preview)result(help('İlk 3 kayıt · en fazla 12.000 karakter')+'<pre>'+esc(r.text)+'</pre>')
+ else dialog('Dosya hazır','check',note('<strong>'+fmt(r.count)+' kayıt yazıldı.</strong><br>'+esc(r.path))+download(r.file))
+}
+function settings(){
+ dialog('Yerel model ayarları','settings',select('kind','Sunucu türü',[['openai','OpenAI uyumlu · LM Studio, llama.cpp, KoboldCpp'],['ollama','Ollama'],['kobold','KoboldCpp · klasik API']],config.kind)+input('url','Yerel sunucu adresi',config.url)+input('modelName','Model adı',config.name,'Sunucunun varsayılan modeli','list="models"')+'<datalist id="models"></datalist>'+input('apiKey','API anahtarı · isteğe bağlı',sessionKey,'Yalnızca bu sayfa açıkken tutulur','type="password" autocomplete="off"')+help('Yalnızca bu bilgisayardaki HTTP sunucularına bağlanılır. LM Studio için 1234, Ollama için 11434, KoboldCpp için 5001 portu yaygındır. Model sunucusunu ayrıca başlatın.'),btn('models','Bağlantıyı sına','db')+btn('saveModel','Kaydet','check','primary'))
+}
+const getModel=()=>({url:val('url').trim(),kind:val('kind'),name:val('modelName').trim(),key:val('apiKey')})
+async function models(){
+ const r=await job('models',{model:getModel()})
+ $('#models').innerHTML=opt(r.models)
+ if(r.models.length)$('#modelName').value=r.models[0]
+ result(note(r.models.length?fmt(r.models.length)+' model bulundu. Listeden bir model seçip kaydedin.':'Sunucuya ulaşıldı, etkin model bulunamadı.'))
+}
+function ai(task='ask',dest=''){
+ dialog('Yapay zekâya sor','ai',`<div class="line">${ic('db',16)}<span class="grow muted ellipsis">${esc(config.name||'Yerel model')} · ${esc(config.url)}</span>${btn('settings','Ayarlar','settings')}</div>`+two(select('task','Görev',[['ask','Veri hakkında soru sor'],['translate','Türkçeye çevir'],['score','Kalite puanı ver'],['fill','Boş alanları doldur'],['custom','Özel talimatla düzenle']],task),scopeUI())+field('Alanlar · birden fazlası için virgülle ayırın',dest,'aiFields','Örn. soru, yanıt veya messages[].content')+'<div id="aiOptions" class="stack"></div>'+area('prompt','Soru veya ek talimat','',4),'<span></span>',true)
+ modal.dataset.op='ai'
+ aiOptions()
+}
+function aiOptions(){
+ const a=val('task'),ask=a==='ask'
+ $('#aiOptions').innerHTML=ask?check('tools','Modele okuma araçlarını kullanma izni ver')+help('Soruya kapsamdan en fazla 12 kısaltılmış örnek eklenir. Araçlar kapsam içinde kayıt okur, metin arar ve alan sayar. Modelin araç çağrılarını desteklemesi gerekir.'): (a==='score'?input('target','Puanın yazılacağı anahtar','puan')+help('0–100 arası puan yazar. Hedef alan varsa üzerine yazılır. Kaynak alanı boş bırakırsanız tüm kayıt değerlendirilir.'):pathHelp())+note('Önizlemede ilk değişen kayıt gösterilir. Uygulamada model yeniden çalışır. Uzun işlemleri iptal edebilirsiniz. Bozuk JSON satırları atlanır.'+(a==='fill'?' Doldurma için kayıt bağlamı da modele gönderilir.':''))
+ $('.dfoot').innerHTML=buttons(ask?'ask':'apply',ask?'Sor':'Uygula',!ask,'ai')
+}
+const aiData=()=>({...scope(),model:modelInfo(),task:val('task'),fields:val('aiFields').split(',').map(s=>s.trim()).filter(Boolean),tools:on('tools'),target:val('target'),prompt:val('prompt')})
+async function ask(){
+ const r=await job('ask',aiData())
+ result(help(fmt(r.examples)+' örnek'+(r.trace.length?' · Araçlar '+esc(r.trace.join(', ')):''))+'<div class="answer">'+esc(r.text)+'</div>')
+}
+function actionData(){
+ const op=modal.dataset.op
+ if(op==='ai')return {op,...aiData()}
+ return {op,...scope(),field:val('field'),term:val('term'),replacement:val('replacement'),case:on('case'),regex:on('regex'),whole:on('whole'),target:val('target'),after:val('after')==='1',start:val('start'),step:val('step'),pad:val('pad'),prefix:val('prefix'),suffix:val('suffix'),numeric:on('numeric'),typed:on('typed'),value:val('value')}
+}
+async function mutate(p,preview=false){
+ const r=await job('mutate',{...p,preview})
+ if(preview){
+  result(note(r.partial?(r.changed?'İlk model değişikliği':'Değişiklik yok'):fmt(r.changed)+' kayıt etkilenecek. En fazla 3 örnek gösterilir.')+r.examples.map(a=>'<h3>Kayıt #'+fmt(a.r)+'</h3>'+pair(a.before,a.after)).join(''))
+  return
+ }
+ close()
+ if(r.changed){
+  sel.clear()
+  const offset=p.op==='add'?Math.floor(Math.max(0,r.meta.count-1)/size)*size:m.filter?0:start
+  start=offset;await load(m.id,false)
+ }
+ toast(r.changed?fmt(r.changed)+' kayıt '+(p.op==='undo'?'geri alındı.':'güncellendi.'):'Değişiklik olmadı.')
+}
+function guide(){
+ dialog('Doku kullanım rehberi','info',
+  '<h3>1 · Dosyayı açın</h3>'+help('Dosyayı sürükleyin, seçin veya Ctrl + O ile tam yolunu girin. Tam yol, büyük dosyalar için daha az geçici alan kullanır. JSON dizileri kayıt kayıt okunur. Markdown için başlık, paragraf veya satır seçebilirsiniz.')+
+  '<h3>2 · Kayıtları keşfedin</h3>'+help('Ctrl + K ile arayın. Filtrele ile koşulları birleştirin. Bir hücreye tıklayarak kaydı, sütun adına tıklayarak alan işlemlerini açın. Alan yönetiminden değer sıklıklarını sayın veya sıralı ad verin.')+
+  '<h3>3 · Kapsamı belirleyin</h3>'+help('Tablonun üstündeki kutu görünen sayfayı seçer. İki kayıt seçip Karşılaştır ile farklarını görün. Büyük bir grubu değiştirmek için filtre kullanın. Kapsam menüsünde seçili kayıtlar, filtre veya tüm dosya arasında seçim yapın.')+
+  '<h3>4 · Düzenleyin ve kontrol edin</h3>'+help('Önizle ile değişecek kayıtları görün. Uygulanan son veri değişikliği geri alınabilir. Düzenlemeden sonra seçim ve filtre temizlenir. Kalite kontrolü ile sorunlu kayıtları, boş alanları veya puanı yüksek kayıtları bulun.')+
+  '<h3>5 · Yerel modelle çalışın</h3>'+help('Önce model sunucunuzu açın ve Ayarlar üzerinden bağlantıyı sınayın. Yapay zekâya sor ile seçtiğiniz alanları çevirin, puanlayın veya eksikleri tamamlayın. Araçlar yalnızca okur. Büyük işlemlerden önce küçük bir seçim üzerinde deneyin.')+
+  '<h3>6 · Dışa aktarın</h3>'+help('Örnek yerleştir ile şemayı başlatın. {{text}} metin alanını, {{messages[0].content}} ilk mesajı, {{@n}} sıra numarasını ekler. Önizlemeyi kontrol edin. Dosya yerel çıktı klasörüne yazılır.')+
+  note('Orijinal dosyalar korunur. Düzenlemeler Doku’nun çalışma kopyasında kalır. Yalnızca aktif işlemi iptal edebilirsiniz.'))
+}
+function confirmDelete(ids){
+ dialog('Kayıtları sil','trash',note(fmt(ids.length)+' kayıt çalışma kopyasından silinecek. Son işlem geri alınabilir.'),btn('close','Vazgeç')+btn('deleteConfirmed','Sil','trash','danger'))
+ $('#modal').dataset.ids=JSON.stringify(ids)
+}
+async function column(k){
+ const attr='data-path="'+esc(nameFor(k))+'"'
+ dialog('Alan · '+k,'columns',`<div class="two">${btn('columnFilter','Filtrele','filter','',attr)}${btn('columnReplace','Bul ve değiştir','replace','',attr)}${btn('freq','Değerleri say','chart','',attr)}${btn('fieldEdit','Alanı düzenle','edit','',attr)}${btn('translate','Türkçeye çevir','ai','ai',attr)}${btn('hide','Alanı gizle','columns','',`data-key="${esc(k)}"`)}</div>`)
+}
+
+const actions={
+ guide,
+ panel:()=>document.body.classList.toggle('collapsed'),
+ theme:()=>save('dark',document.documentElement.classList.toggle('dark')),
+ table:()=>{mode='grid';render()},
+ grid:()=>{mode='grid';render()},
+ code:()=>{mode='code';render()},
+ import:()=>openFile(),ingest,load:b=>load(b.dataset.id),close,info,
+ forget:()=>dialog('Çalışma kopyasını sil','trash',note('Bu kopyadaki tüm düzenlemeler kalıcı olarak silinir. Kaynak dosya korunur. Devam etmek istiyor musunuz?'),btn('close','Vazgeç')+btn('forgetOK','Kopyayı sil','trash','danger')),
+ forgetOK:async()=>{await api('forget',{id:m.id});close();await load()},
+ view:showView,viewSave:()=>{hidden=keys(m).filter((k,i)=>!on('col'+i));save('hidden'+m.id,hidden);close();return page()},
+ togglecols:()=>{const boxes=$$('#modal input[type=checkbox]'),v=boxes.some(b=>!b.checked);boxes.forEach(b=>b.checked=v)},
+ hide:b=>{hidden.push(b.dataset.key);save('hidden'+m.id,hidden);close();return page()},
+ first:()=>page(0),prev:()=>page(start-size),next:()=>page(start+size),last:()=>page(data.total),
+ cancel:async()=>{if(xhr)xhr.abort();if(currentJob)await api('cancel',{job:currentJob})},
+ selection:()=>{if(!sel.size)return toast('Satırların solundaki kutularla seçim yapın.');dialog('Seçili kayıtlar','select',note(fmt(sel.size)+' kayıt seçildi. Filtre değiştirildiğinde seçim temizlenir.')+two(btn('ai','Modelle işle','ai'),btn('export','Dışa aktar','export'))+two(btn('compare','Karşılaştır','compare'),btn('delete','Sil','trash','danger')),btn('deselect','Seçimi temizle'))},
+ deselect:()=>{sel.clear();close();context()},
+ new:()=>edit(null),edit:b=>edit(+b.dataset.r),form:()=>switchEditor('form'),raw:()=>switchEditor('json'),
+ copy:async()=>{await navigator.clipboard.writeText(getBody());$('button[data-act="copy"]').textContent='Kopyalandı'},
+ saveRow:()=>mutate({op:editId?'edit':'add',scope:'selected',ids:[editId],body:getBody()}),
+ removeRow:()=>confirmDelete([editId]),delete:()=>confirmDelete([...sel]),
+ deleteConfirmed:()=>mutate({op:'delete',scope:'selected',ids:JSON.parse(modal.dataset.ids)}),
+ undo:()=>mutate({op:'undo'}),filter:()=>filter(),clear:()=>search([]),plusRule:()=>addRule(),
+ minusRule:b=>{if($$('#rules>.stack').length>1)b.closest('.stack').remove()},
+ applyFilter:()=>search(getRules(),val('join')),search:()=>search(val('query')?[{op:'contains',term:val('query')}]:[]),
+ column:b=>column(b.dataset.key),columnFilter:b=>filter({field:b.dataset.path}),columnReplace:b=>replace(b.dataset.path),
+ replace:()=>replace(),fields,fieldEdit:b=>fieldEdit(b.dataset.path),number:()=>fieldEdit('id','number'),fill:()=>fieldEdit('','fill'),freq:b=>frequency(b.dataset.path),count,
+ quality,issues:()=>search([{op:'issues'}]),broken:()=>search([{op:'broken'}]),
+ threshold:()=>search([{op:'gte',term:val('threshold'),field:val('field')}]),
+ blank:()=>search([{op:'blank',field:val('blankField')}]),
+ compare,doCompare,export:exportUI,doExport:()=>doExport(false),example,
+ insert:b=>{const t=$('#template'),s='{{'+b.dataset.key+'}}';t.setRangeText(s,t.selectionStart,t.selectionEnd,'end');t.focus()},
+ settings,models,saveModel:()=>{const {key,...c}=getModel();config=c;sessionKey=key;save('model',c);close();toast('Model ayarları kaydedildi.')},
+ ai:()=>ai(),aiFill:()=>ai('fill',val('blankField')),score:()=>ai('score'),translate:b=>ai('translate',b.dataset.path),ask,
+ apply:()=>mutate(actionData()),preview:()=>modal.dataset.op==='export'?doExport(true):mutate(actionData(),true)
+}
+async function invoke(b){
+ try{
+  const act=b.dataset.act
+  if(!m&&!['guide','import','close','ingest','settings','models','saveModel','theme','panel','cancel','load'].includes(act))return openFile()
+  if($('#error'))$('#error').textContent=''
+  if(act!=='panel'&&innerWidth<=860)document.body.classList.remove('collapsed')
+  await actions[act]?.(b)
+ }catch(ex){error(ex)}
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]')
+ if(b)return invoke(b)
+ if(e.target.closest('input,textarea,select'))return
+ const tr=e.target.closest('tr[data-row]')
+ if(tr&&!e.target.closest('.sel'))edit(+tr.dataset.row).catch(error)
+ else if(innerWidth<=860&&!e.target.closest('aside'))document.body.classList.remove('collapsed')
+})
+document.addEventListener('change',e=>{
+ const t=e.target
+ if(t.id==='file')pickFile(t.files[0])
+ if(t.id==='format')$('#template')||$('#tpl')?templateUI():detect('a.'+t.value)
+ if(t.id==='size'){size=+t.value;save('size',size);page(0).catch(error)}
+ if(t.id==='operation')editOptions()
+ if(t.classList.contains('ro'))ruleState(t.closest('.stack'))
+ if(t.id==='task')aiOptions()
+ if(t.id==='kind'){$('#url').value='http://127.0.0.1:'+({openai:1234,ollama:11434,kobold:5001}[t.value]);$('#modelName').value=''}
+ if(t.id==='selectPage'||t.dataset.r){
+  const ids=t.dataset.r?[+t.dataset.r]:data.rows.map(r=>r.r)
+  for(const id of ids){if(t.checked)sel.add(id);else sel.delete(id)}
+  if(sel.size>10000){sel.clear();toast('10.000 üzerindeki seçimler için filtre kullanın.')}
+  context()
+ }
+})
+document.addEventListener('input',e=>{
+ if(e.target.id==='source')detect(e.target.value)
+ if(e.target.id==='findField')fieldList()
+ if(e.target.closest('#modal')){$('#error').textContent='';$('#result').innerHTML=''}
+})
+document.addEventListener('keydown',e=>{
+ if(busy.open)return
+ if(modal.open){
+  if(e.ctrlKey&&e.key==='Enter')$('.dfoot .primary')?.click()
+  return
+ }
+ if(e.ctrlKey&&e.key.toLowerCase()==='k'){e.preventDefault();$('#query').select()}
+ if(e.ctrlKey&&e.key.toLowerCase()==='o'){e.preventDefault();openFile()}
+ if(e.key==='Enter'){
+  if(e.target.id==='query')actions.search().catch(error)
+  if(e.target.id==='goto')page(Math.max(0,(Math.floor(+val('goto'))-1)*size)).catch(error)
+  if(e.target.classList.contains('metric'))invoke(e.target)
+ }
+ if(e.key==='Escape')document.body.classList.remove('collapsed')
+})
+document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();if(!modal.open)$('#drag').className='show'}})
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#drag').className=''})
+document.addEventListener('drop',e=>{
+ e.preventDefault();$('#drag').className=''
+ const f=e.dataTransfer.files[0]
+ if(f&&!busy.open){if(modal.open&&$('#file'))pickFile(f);else if(!modal.open)openFile(f)}
+})
+async function init(){
+ document.documentElement.classList.toggle('dark',saved('dark',false))
+ $$('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',ic(el.dataset.icon,el.classList.contains('icon')?18:17)))
+ const active=await catalog()
+ let id=saved('current',null)
+ if(active){
+  try{const r=await job('',{},active);id=r.id||r.meta?.id||id}catch(ex){error(ex)}
+ }
+ await load(id)
+}
+init().catch(error)
+})()

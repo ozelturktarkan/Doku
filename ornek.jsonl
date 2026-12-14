@@ -1,0 +1,24 @@
+{"id":"TR-001","kategori":"Bilim","soru":"Gökyüzü neden mavi görünür?","yanıt":"Havadaki moleküller mavi ışığı kırmızı ışığa göre daha çok saçar.","puan":96}
+{"id":"TR-002","kategori":"Teknoloji","soru":"Yapay zekâ nasıl öğrenir?","yanıt":"Birçok model, örneklerdeki hatasını azaltacak şekilde parametrelerini günceller.","puan":91}
+{"id":"TR-003","kategori":"Kültür","soru":"Ebru sanatı nasıl yapılır?","yanıt":"Yoğunlaştırılmış suya serpilen boyalara şekil verilir ve desen kâğıda aktarılır.","puan":88}
+{"id":"TR-004","kategori":"Doğa","soru":"Kuşlar göç yolunu nasıl bulur?","yanıt":"Güneş, yıldızlar, yeryüzü şekilleri ve Dünya’nın manyetik alanından yararlanırlar.","puan":94}
+{"id":"TR-005","kategori":"Tarih","soru":"İpek Yolu nereden geçer?","yanıt":"Çin’den başlayıp Orta Asya üzerinden Akdeniz’e ulaşan ticaret yollarını kapsar.","puan":82}
+{"id":"TR-006","kategori":"Bilim","soru":"Bir ışık yılı ne kadardır?","yanıt":"Işığın boşlukta bir yılda aldığı yol (yaklaşık 9,46 trilyon kilometre.","puan":64}
+{"id":"TR-007","kategori":"Müzik","soru":"Ritim ve melodi arasındaki fark nedir?","yanıt":"Ritim seslerin zaman içindeki düzenidir. Melodi ise birbirini izleyen notaların oluşturduğu ezgidir.","puan":90}
+{"id":"TR-008","kategori":"Teknoloji","soru":"Açık kaynak ne demektir?","yanıt":"Kaynak kodunun kullanımına, incelenmesine, değiştirilmesine ve paylaşılmasına izin veren yazılımları anlatır.","puan":93}
+{"id":"TR-009","kategori":"Doğa","soru":"Arılar birbirine nasıl haber verir?","yanıt":"Bal arıları besin kaynağının yönünü ve uzaklığını dans ederek aktarır.","puan":85}
+{"id":"TR-010","kategori":"Kültür","soru":"Karagöz hangi tür gösteridir?","yanıt":"Karagöz, tasvirlerin bir perdeye yansıtıldığı geleneksel gölge oyunudur.","puan":89}
+{"id":"TR-011","kategori":"Tarih","soru":"Yazı ilk kez nerede ortaya çıktı?","yanıt":"İlk yazı sistemlerinden biri Mezopotamya’da gelişti.","puan":78}
+{"id":"TR-012","kategori":"Bilim","soru":"Ses boşlukta yayılır mı?","yanıt":"Hayır. Sesin yayılması için maddesel bir ortam gerekir.","puan":98}
+{"id":"TR-013","kategori":"Müzik","soru":"Metronom ne işe yarar?","yanıt":"Düzenli vuruşlar vererek müzisyenin tempoyu korumasını sağlar.","puan":91}
+{"id":"TR-014","kategori":"Bilim","soru":"Ay neden farklı şekillerde görünür?","yanıt":"Ay’ın aydınlık yüzünün Dünya’dan görünen kısmı değişir.","puan":85}
+{"id":"TR-015","kategori":"Teknoloji","soru":"What is JSONL?","yanıt":"A text format where each line holds a valid JSON value.","puan":73}
+{"id":"TR-016","kategori":"Kültür","soru":"“Minyatür nedir?","yanıt":"El yazmalarında da görülen, ince ayrıntılarla işlenmiş küçük boyutlu resim türüdür.","puan":62}
+{"id":"TR-017","kategori":"Doğa","soru":"Yapraklar neden renk değiştirir?","yanıt":"Sonbaharda klorofil azaldıkça diğer pigmentlerin renkleri belirginleşir.","puan":96}
+{"id":"TR-018","kategori":"Tarih","soru":"Kervansaraylar ne işe yarardı?","yanıt":"Yolcuların ve kervanların güvenli biçimde konaklamasını sağlardı.","puan":93}
+{"id":"TR-019","kategori":"Teknoloji","soru":"Bir bayt kaç bittir?","yanıt":"Sekiz bittir.","puan":99}
+{"id":"TR-020","kategori":"Bilim","soru":"Dünya’nın uydusu hangisidir?","yanıt":"Ay.","puan":100}
+{"id":"TR-021","kategori":"Doğa","soru":"Çiy nasıl oluşur?","yanıt":"","puan":32}
+{"id":"TR-022","kategori":"Müzik","soru":"Oktav nedir?","yanıt":"Frekansları arasında iki kat oran olan iki ses arasındaki aralıktır.","puan":95}
+{"id":"TR-023","kategori":"Tarih","soru":"Tarihî belgeler nerede saklanır?","yanıt":"Arşivlerde, kütüphanelerde ve müzelerde korunur.","puan":86}
+{"id":"TR-024","kategori":"Kültür","soru":"Bir masal nasıl başlar?","yanıt":"Bir varmış bir yokmuş…","puan":87}

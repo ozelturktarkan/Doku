@@ -1,0 +1,14 @@
+calisma/
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+.venv/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.part
+*.upload
+*.zip
