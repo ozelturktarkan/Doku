@@ -81,7 +81,7 @@ def describe(c):
     last = get(c, 'last')
     if last:
         last.pop('before', None)
-    return {**meta(c), 'undo': last, 'filter': get(c, 'filter')}
+    return {**meta(c), 'undo': last, 'filter': get(c, 'filter'), 'eleme': get(c,'eleme')}
 
 
 def string(x):
@@ -265,7 +265,8 @@ def finish_meta(c, m):
     m['updated'] = time.time()
     put(c, 'meta', m)
     c.execute('DELETE FROM hits')
-    c.execute("DELETE FROM info WHERE k='filter'")
+    c.execute("DELETE FROM info WHERE k IN ('filter','eleme')")
+    c.execute('DROP TABLE IF EXISTS eleme')
 
 
 def json_records(f):
@@ -451,7 +452,15 @@ def page(c, p):
         q = 'SELECT * FROM rows ORDER BY r LIMIT ? OFFSET ?'
         args = (size,start)
     visible = set(p['visible']) if 'visible' in p else None
-    return dict(total=n, start=start, rows=[view_row(*row,visible) for row in c.execute(q, args)], rev=m['rev'])
+    rows = [view_row(*row,visible) for row in c.execute(q, args)]
+    report = get(c,'eleme')
+    if report and rows:
+        ids = [row['r'] for row in rows]
+        params = ','.join('?' for _ in ids)
+        states = dict(c.execute('SELECT r,state FROM eleme WHERE r IN ('+params+')',ids))
+        for row in rows:
+            row['state'] = states.get(row['r'])
+    return dict(total=n, start=start, rows=rows, rev=m['rev'], reportId=report and report['id'])
 
 
 def scope(c, p, m):

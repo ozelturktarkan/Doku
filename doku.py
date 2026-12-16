@@ -16,7 +16,9 @@ from urllib.parse import unquote, urlsplit
 import webbrowser
 
 import islem
+import kalite
 import model
+import on_eleme
 from veri import (BASE, DB, OUT, TMP, FORMATS, LIMIT, connect, db_path, describe, dump,
                   get, ingest, meta, page)
 
@@ -27,6 +29,7 @@ LOCK = threading.RLock()
 ACTIVE = None
 JOBS = {}
 OPS = {'filter':islem.search, 'mutate':islem.mutate,'frequency':islem.frequency,
+       'screen':on_eleme.scan,'screen_filter':on_eleme.use_report,'screen_export':on_eleme.use_report,
        'export':islem.export,'compare':islem.compare,'ask':model.ask}
 
 
@@ -149,7 +152,8 @@ def catalog():
                     files.append({k:m[k] for k in ('id','name','count','format','updated','demo')})
         except Exception:
             continue
-    return dict(files=sorted(files,key=lambda m:-m['updated']), active=ACTIVE, out=str(OUT))
+    return dict(files=sorted(files,key=lambda m:-m['updated']), active=ACTIVE, out=str(OUT), rubric=kalite.RUBRIC,
+                version=on_eleme.VERSION, checks=on_eleme.TOOLS, states=on_eleme.LABELS)
 
 
 def api(p):
@@ -184,7 +188,14 @@ def api(p):
             row = c.execute('SELECT * FROM rows WHERE r=?',(int(p['r']),)).fetchone()
             if not row:
                 raise ValueError('Kayıt bulunamadı.')
-            return dict(r=row[0],body=row[1],err=row[2])
+            result = dict(r=row[0],body=row[1],err=row[2])
+            if p.get('reportId'):
+                if (get(c,'eleme') or {}).get('id')!=p['reportId']:
+                    raise ValueError('Ön eleme sonuçları değişti. Görünümü yenileyin.')
+                detail = c.execute('SELECT report FROM eleme WHERE r=?',(row[0],)).fetchone()
+                if detail:
+                    result['eleme'] = json.loads(detail[0])
+            return result
     raise ValueError('Bilinmeyen istek.')
 
 
@@ -279,12 +290,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.data(dict(error=str(ex)),400)
 
 
+def screen_file(source, checks=None):
+    """Otomasyon için geçici çalışma kopyasında tarayıcısız ön eleme."""
+    source = Path(source).resolve()
+    fmt = source.suffix.lower().lstrip('.')
+    if fmt not in FORMATS or not source.is_file():
+        raise ValueError('Desteklenen bir veri dosyası seçin.')
+    uid, job = secrets.token_hex(8), secrets.token_hex(12)
+    def silent(*args):
+        pass
+    try:
+        m = ingest(dict(id=uid, source=source, name=source.name, format=fmt),silent)
+        base = dict(id=uid,rev=m['rev'],job=job)
+        summary = work(dict(base,action='screen',checks=checks or list(on_eleme.TOOLS)),silent)
+        report = work(dict(base,action='screen_export',reportId=summary['id']),silent)
+        return dict(summary=summary,report=report['path'])
+    finally:
+        remove_db(uid)
+        (TMP / (job+'.part')).unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--port',type=int,default=PORT)
     parser.add_argument('--open',action='store_true')
     parser.add_argument('--stop',action='store_true')
+    parser.add_argument('--on-eleme',type=Path,metavar='DOSYA',help='Model kullanmadan JSONL raporu üret ve çık.')
+    parser.add_argument('--version',action='version',version='Doku v'+on_eleme.VERSION)
+    parser.add_argument('--kontrol',nargs='+',choices=list(on_eleme.TOOLS),help='Ön elemede kullanılacak araçlar.')
     args = parser.parse_args()
+    if args.on_eleme:
+        try:
+            print(dump(screen_file(args.on_eleme,args.kontrol)))
+        except (ValueError,OSError) as e:
+            parser.error(str(e))
+        return
+    if args.kontrol:
+        parser.error('--kontrol ile --on-eleme DOSYA kullanın.')
     url = f'http://127.0.0.1:{args.port}/'
     if args.stop:
         client = http.client.HTTPConnection('127.0.0.1',args.port,timeout=4)

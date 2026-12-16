@@ -1,8 +1,9 @@
 """Yalnızca geri döngü adreslerine giden yerel model istemcisi."""
 import http.client
 import json
-import math
 from urllib.parse import urlsplit
+
+import kalite
 from veri import MISSING, blank, dump, parse, refs, string, tokens, unpack, wrap, scope
 
 def endpoint(p, messages=None, tools=None):
@@ -76,15 +77,15 @@ def answer(message):
     return content
 
 
-def assistant(p):
+def assistant(p, lookup=None):
     task = p['task']
     fields = [tokens(f) for f in p.get('fields',[]) if f]
-    score = task == 'score'
-    if not fields and not score:
+    if task == 'score':
+        return kalite.scorer(p, lambda msgs: answer(endpoint(p, msgs)), lookup)
+    if not fields:
         raise ValueError('En az bir hedef alan belirtin.')
     instructions = {
         'translate':'Hedef metni doğal Türkçeye çevir. Biçimlendirmeyi ve özel adları koru.',
-        'score':'Doğruluk, tutarlılık, açıklık ve dil kalitesini değerlendir. 0 ile 100 arasında tek bir sayı ver.',
         'fill':'Bağlama göre boş alan için uygun kısa değeri üret.',
         'custom':'İstenen düzenlemeyi hedef değer üzerinde gerçekleştir.'
     }
@@ -104,10 +105,6 @@ def assistant(p):
             raise ValueError('Model geçerli JSON üretmedi: '+raw[:120])
         if isinstance(val,dict) and 'value' in val:
             val = val['value']
-        if score:
-            if isinstance(val,bool) or not math.isfinite(float(val)) or not 0 <= float(val) <= 100:
-                raise ValueError('Puan 0 ile 100 arasında olmalı.')
-            return float(val)
         if blank(val) or (task=='translate' and not isinstance(val,str)):
             raise ValueError('Model geçersiz veya boş değer döndürdü.')
         return val
@@ -116,22 +113,16 @@ def assistant(p):
         if err and err.startswith('JSON ·'):
             return x
         d = wrap(x)
-        if score:
-            key = p.get('target','').strip() or 'puan'
-            data = x if not fields else [v for path in fields for _,_,v in refs(d,path)]
-            if not fields or data:
-                d[key] = request(data)
-        else:
-            for path in fields:
-                for obj,k,v in refs(d,path,task=='fill'):
-                    if task=='fill' and not blank(v):
-                        continue
-                    if task=='translate' and (blank(v) or not isinstance(v,str)):
-                        continue
-                    data = dict(alan=k, deger=None if v is MISSING else v)
-                    if task=='fill':
-                        data['kayit'] = d
-                    obj[k] = request(data)
+        for path in fields:
+            for obj,k,v in refs(d,path,task=='fill'):
+                if task=='fill' and not blank(v):
+                    continue
+                if task=='translate' and (blank(v) or not isinstance(v,str)):
+                    continue
+                data = dict(alan=k, deger=None if v is MISSING else v)
+                if task=='fill':
+                    data['kayit'] = d
+                obj[k] = request(data)
         return unpack(d, not isinstance(x,dict))
     return run
 

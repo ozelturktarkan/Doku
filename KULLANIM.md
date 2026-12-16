@@ -1,4 +1,4 @@
-# Doku • Yerel veri atölyesi
+# Doku v3.7 • Yerel veri atölyesi
 
 **BASLAT.bat** dosyasını çift tıklayın. Tarayıcıda [Doku](http://127.0.0.1:8787/) açılır. Aynı bağlantı noktasında Doku zaten çalışıyorsa tarayıcıda yeniden açılır. Durdurmak için **DURDUR.bat** dosyasını çalıştırın. Açık bir iş varsa önce tamamlanmasını bekleyin veya arayüzden iptal edin.
 
@@ -80,6 +80,159 @@ Soru ve yanıt alanlarını Markdown içine yazmak için örnek bir şablon aşa
 {{yanıt}}
 ~~~
 
+## Ön eleme
+
+**Ön eleme → Araç çağrısıyla sınama** ekranı model ve internet bağlantısı olmadan çalışır. İsterseniz **Kalite kontrolü → Ön eleme** yolunu da kullanabilirsiniz.
+
+1. Dosyanın tamamını, filtre sonuçlarını veya seçili satırları seçin. Gerekli kontrolleri işaretleyip **Ön elemeyi başlat** düğmesine basın.
+2. Özetteki bir grup düğmesine tıklayın. **Geçti** uygulanan kurallarda sorun bulunmadığını, **İncele** olası bir sorunu, **Ayır** belirli bir hatayı veya tekrarı gösterir. Seçtiğiniz kontrollerden hiçbiri uygulanamıyorsa sonuç **Uygulanmadı** olur. En ağır bulgu önceliklidir. Hiçbir grup otomatik silinmez.
+3. Tabloda **Ön eleme** sütunundaki duruma tıklayarak her kontrolün gerekçesini ve kaydı açın. Özetteki **İşaretli** sayıları tek bir kontrolün sorunlarını filtreler. Bir kayıt birkaç kontrolde görünebilir.
+4. **Raporu kaydet** son taramanın tamamını ayrı bir JSONL dosyasına yazar. Her satırda çalışma kopyasındaki kayıt numarası (`satir`), varsa kaynak `id` değeri, `durum`, `kontroller` ve sınanan çağrı sayısı (`cagri`) yer alır. **Dışa aktar → Filtre sonuçları** ise seçilen kayıtları özgün alanlarıyla çıkarır.
+5. Son rapor çalışma kopyasında saklanır. Yeni tarama raporu değiştirir. Düzenleme, geri alma veya puan yazma sonrasında artık geçerli olmayan rapor temizlenir. Ön eleme mevcut puanları ve geri alma geçmişini değiştirmez. Tarama iptal edilirse önceki rapor korunur.
+6. Masaüstünde model hazır olduğunda ön elemede istediğiniz grubu filtreleyin. **Kalite kontrolü → Yapay zekâ ile puanla → Filtre sonuçları → Önizle** yoluyla yedi ölçütü ayrıca değerlendirebilirsiniz. Modeli ön eleme başlatmaz.
+
+### Neler sınanır?
+
+| Kontrol | Kapsam |
+| --- | --- |
+| Kayıt ve yanıt | Boş içerik, eksik rol, soru ve yanıt. `messages` veya soru ve yanıt alanları okunur. Asistan yalnızca araç çağırmışsa boş içerik kabul edilir. Bozuk JSON satırı her taramada ayrılır. |
+| Tam tekrar | Dosyanın tamamında önceki ilk birebir eşleşmeyi bulur. Sohbette ileti dizisi ve varsa dış araç alanları kullanılır. Kimlik, kaynak ve önceki puanlar karşılaştırma dışındadır. Aynı soru kalıbının farklı değerleri korunur. |
+| Kişi adından bağımsız tekrar | Tanınan tek kişilik sayı sorularında özne adı değişse de aynı olan soru ve yanıtları gruplar. |
+| Ödeme yeterliliği | Tanınan alışveriş sorularında ödenen para, bilinen ürünlerin toplamı, eksik fiyat bilgileri, açık ve para üstü. |
+| Metin biçimi | Tırnak, parantez ve Markdown kod bloğu uyarıları. Kod ve çağrı içeren yanıtlarda yanıltıcı olabilecek genel parantez uyarısı atlanır. |
+| Sayı ekleri | Rakamların son sözcüğüne göre ünlü uyumu, ünsüz benzeşmesi, kaynaştırma, sıra ve üleştirme ekleri, kesme ve boşluk kullanımı. |
+| Sonuç doğrulama | Tanınan soru kalıplarında kesirler, denklemler, tarihler, fiyatlar, ortalama hız, birimler, EBOB ve EKOK, asal çarpanlar, metin işlemleri ve yarış sıralaması. Eksik bilgi sorularında belirtilen ara tutar ve eksik bilgiler kontrol edilir. Çözümün tüm ara adımları değerlendirilmez. |
+| JSON yanıtı | Ayrıştırma, yinelenen anahtarlar, çıktı biçimi, tanınan OPUS kişi şemasındaki alanlar ve iki JSON onarım şablonu. |
+| Python sözdizimi | `python`, `py` ve `python3` etiketli Markdown bloklarını `ast.parse` ile okur. Kod ve testleri çalıştırmaz. |
+| Araç çağrıları | `tools`, `functions`, `tool_calls`, `function_call` ve sistem iletisindeki `<tools>` ile asistanın `<tool_call>` etiketleri. Birden çok çağrı, JSON nesnesi ya da JSON metni olarak gelen argümanlar ve varsa sonuçların ad veya kimlik eşleşmesi kontrol edilir. |
+| Türkçe metin temizliği | Art arda gelen sözcükler ve birimler, bitişik sözcükler, yarım kalan yanıtlar, yer tutucular, site ve işaretleme kalıntıları. |
+| Bağlam–yanıt uyumu | Yanıtta geçen sayı, yıl, ay, birim ve çok sözcüklü özel adların metinde izlenebilmesi. Yanıtsız soru etiketli örneklerde eksik bilgi ifadesi. |
+| Benzer kayıt tespiti | Dosyada çok yakın soru ve yanıtlar, aynı soruya farklı yanıtlar, şablonlar ve farklı bağlamlı örnekler. |
+| Dil tutarlılığı | Kodlama bozuklukları ve Türkçe soru ya da yanıtta beklenmeyen yabancı dil kullanımı. |
+
+Araç adı, zorunlu parametreler, iç içe türler, `enum`, `const`, temel uzunluk ve sayı sınırları, `additionalProperties`, `anyOf`, `oneOf` ve yerel `#/$defs/` başvuruları sınanır. Şema yoksa veya kısıt çözülemiyorsa uygulama inceleme önerir. Şema ek parametreleri açıkça yasaklamadıysa tanımsız alanlar uyarı olarak gösterilir. Son asistan çağrısı doğrudan eğitim hedefi olabilir. Bu durumda araç sonucu zorunlu değildir. Tanımlı araç varken çağrı içermeyen bir açıklama veya netleştirme sorusu tek başına hata sayılmaz.
+
+Ön eleme, veri setinin tarif ettiği işlevleri çağırmaz. Bir aracın amaç için doğru seçim olup olmadığı, çıktısının gerçekliği ve serbest metinlerin anlamsal kalitesi ayrıca değerlendirilmelidir. Otomatik kararlar modelin 100 üzerinden verdiği puandan bağımsızdır.
+
+### Ödeme ve ad tekrarı
+
+v3.7 ile yeni bir tarama başlatın. Önceki sürümde hazırlanan raporlara yeni kontroller kendiliğinden eklenmez.
+
+* **Ödeme yeterliliği** tek veya iki fiyatı verilen alışverişleri ve tanesi bilinen defterlerle birkaç kalem alınan OPUS sorularını tanır. Kuruşla hesaplar. Bilinen tutar 225 TL, ödeme 200 TL ise yalnız defterlerde 25 TL açık vardır. Tutar 200 TL ise kalemlere para kalmaz. İki durumda da para üstü alınamaz. Defterler daha ucuzsa kalemlerin toplamı olmadan para üstü belirlenemez.
+* Ödeme filtreleri soruyu sınıflandırır. **İşaretli** sütunu yanıtta hata veya eksik açıklama bulunan satırları açar. Taranan alışverişler **Sonuç doğrulama** altında ikinci kez sayılmaz. Açık uçlu ifadelerin tümü çözülemez. Raporda `odeme.fark_kurus` ödemeden bilinen tutar çıkarılınca kalan tutardır. `eksik_bilgi` doğruysa bu farkı para üstü olarak yorumlamayın.
+* **Kişi adından bağımsız tekrar** sayısal anlatımın başındaki adı soru ve yanıtta aynı konumlarda arar. Adın tamlayan eki, Unicode yazımı ve boşlukları normalleştirir. Sayılar, işlemler ve kalan metin korunur. Çok iletili, araçlı ve ek bağlamlı örnekleri dışarıda bırakır. Bu denetim genel bir kişi adı tanıyıcısı değildir.
+* Dosya genelinde her farklı adın ilk örneği gruba girer. İlk satır karşılaştırma için gösterilir. Diğerleri **İncele** alır. Aynı adla birebir yinelenen kayıtlar **Tam tekrar** aracına bırakılır. **Benzer kayıt tespiti** ile ortak uyarılar olabilir. Bir satırın gerekçesinden **Grubu göster** düğmesine basın. Seçili satır veya filtre taramasında sayılar ve grup filtreleri taranan kapsamla sınırlıdır. Tüm üyeleri görmek için tüm dosyayı tarayın.
+
+### Bağlam ve tekrar denetimi
+
+v3.7 ile yeni bir ön eleme başlatın. **Metin bulguları ve benzer kayıtlar** altında **Bağlamda karşılığı bulunanlar** filtresi farklı yazılan veya hesaplanabilen ifadeleri gösterir. Satır ayrıntısında türü ve gerekçeyi açabilirsiniz. Aynı kayıtta başka bir uyarı da olabilir. JSONL çıktısında `kontroller.baglam.istisnalar` her kabul için metni, konumu ve gerekçeyi saklar.
+
+* Bağlam aracı bazı yazıyla verilen sayıları, kısaltılmış yıl aralıklarını, yüzyılları, boşluklu binlik gruplarını, iki tarih arasındaki gün sayısını ve sınırlı birim dönüşümlerini karşılaştırır. Örneğin 9 litrelik şişe standart hacmin 12 katıysa 0,75 litre çıkarımı geçer. Yıl kısmı eksik bir tarih için yıl tahmin etmez.
+* Adlar için sınırlı bir terim sözlüğü, kısaltmalar ve çok sözcüklü adlarda küçük harf farkları kullanılır. Bu eşlemeler dış kaynak taramaz. Dönem, bağlam veya yazım farkı anlamı değiştirebildiği için kabul nedenlerini kontrol edin.
+* Tekrar denetimi “bir milyar milyar” gibi sayıları ve bir türü tanımlayan ad tekrarlarını korur. Cümle başındaki büyük harf tek başına ikinci sözcüğü gizlemez. Dil denetimi, parantez içinde dili belirtilen bazı özgün adları ayırır.
+* Yakın kayıtlarda **Eğitim varyantı**, sayısal bir soruda tek bir adın çözümde de tutarlı değiştiğini ya da daha uzun bir soruda farklı sözcüklerle aynı araç çağrısının istendiğini gösterir. Bu metin benzerliği ölçütü anlamsal eşdeğerliği garanti etmez. Doku kayıtları kendi kendine birleştirmez.
+
+### Metin bulguları ve benzer kayıtlar
+
+v3.5’te **Ön eleme → Yeni tarama** ile dört yeni aracı seçebilirsiniz. Sonuçlarda **Metin bulguları ve benzer kayıtlar** başlığını açıp türün yanındaki sayıya tıklayın. Aynı kayıtta birkaç tür bulunabilir. **İncele** toplamında her kayıt bir kez sayılır. Bu dört araç tek başına **Ayır** kararı vermez. Düzeltme ve silme yapmaz.
+
+Kayıt ayrıntısında kesiti, nedenini ve öneriyi okuyun. İleti ve karakter sıraları 1’den başlar. **Güven**, kuralın işareti ne kadar açık bulduğunu anlatır. Ölçülmüş bir doğruluk oranı değildir. JSONL raporunda `kontroller` içindeki `temizlik`, `baglam` ve `dil` bulguları `bulgular` dizisindedir. Tek kayıtta sırasıyla en fazla 12, 8 ve 8 bulgu saklanır.
+
+* **Metin temizliği ve dil** için `language` veya `dil` alanında Türkçe aranır. Etiket yoksa Türkçe varsayılır. Kod blokları, bağlantılar ve tanınan yapılandırılmış çıktılar düz yazı taramasının dışında kalır. “Harf harf” gibi ikilemeler korunur. “17 saat saat” birim tekrarı olarak gösterilir. Dil denetimi İngilizce, Almanca, Fransızca ve İspanyolca sözcük sıklığı ile bazı farklı alfabeleri kullanır. Alıntılar, çeviri istekleri ve kaynak bağlamı için dil geçişi uyarısı sınırlıdır. Kısa ifadeler ve eser adları elle kontrol gerektirebilir.
+* **Bağlam** için `bağlam`, `baglam`, `context` alanları veya sorudaki ayrı “Bağlam” ve “Soru” başlıkları kullanılır. Doku bazı sayı yazımlarını, yıllardan hesaplanan süreleri ve adlara gelen ekleri hesaba katar. `rag_qa_unanswerable` etiketinde eksik bilgiye işaret eden bir ifade arar. Denetim, her iddiayı anlamsal olarak doğrulamaz. Örneğin doğru bir çıkarım kaynakta açıkça yazmayabilir.
+* **Benzerlik** sonucunda eşleşen satırın numarasını seçerek iki kaydı karşılaştırın. `benzer.eslesen` diğer satırı, varsa `benzer.benzerlik` metin benzerliğini yüzde olarak gösterir. Eşleşmeler dosya içindedir. Filtreli tarama da adayları tüm dosyada arar. Aynı sorunun farklı kaynaklarla eşleştiği kayıtlar **Aynı soru, farklı bağlam** grubunda gösterilir. Eğitim ve değerlendirme ayrımında bunları bir arada tutmayı düşünün. Aynı soru ve bağlama verilen farklı yanıtlar, birden fazla doğru yanıt mümkün olduğu için incelemeye sunulur.
+
+Yaklaşık arama, bağlamsız 12–2.500 karakterlik sorularda ve en çok 4.000 karakterlik yanıtlarda ortak sözcük çiftleri ve beş karakterlik parçalarla aday seçer. Her parçada en fazla 48 kayıt tutulur ve en fazla sekiz aday puanlanır. Bu sınırlar büyük dosyalarda tüm çiftleri karşılaştırma maliyetini düşürür. Bazı tekrarlar kaçabilir. Diğer uzunluklarda ve bağlamlı sorularda normalize edilmiş soru eşitliği aranır.
+
+Metin benzerliği, üç karakterlik parçaların ve sözcüklerin Dice benzerliklerini %70 ve %30 ağırlıkla birleştirir. Sonuçta sorunun ağırlığı %55, yanıtın %45’tir. Soru için en az %80, yanıt için %70 ve toplamda %85 aranır. Toplam %95 ve üstünde **Çok benzer kayıt** uyarısı verilir. Değişen sayılar, işlem işaretleri, tanınan kıyas önermeleri veya Python girdileri genellikle **Benzer şablon** olarak gösterilir. Şablonlar bilgi amaçlıdır. Birebir kopyalar ayrıca **Tam tekrar** denetiminden geçer.
+
+### JSON onarımı
+
+**Ön eleme → JSON yanıtı** denetimini seçip yeni tarama başlatın. **JSON onarımı** başlığını açın. Kayıt sayıları iki farklı çıktı biçimini filtreler. Kayıt ayrıntısında **Girdiden çıkarılan düzeltmeler** başlığı beklenen onarım türlerini gösterir. Kontrol kaynak metinleri değiştirmez.
+
+- **Yalnızca düzeltilmiş JSON** isteyen sorularda tek JSON değeri beklenir. Markdown kod bloğu veya arkasına eklenmiş açıklama uyarı verir.
+- **JSON bloğu ve açıklama** isteyen sorularda tek bir `json` kod bloğu ve arkasından değişiklik listesi beklenir. Eksik, fazladan, yinelenen veya tanınmayan maddeler **İncele** sonucuna gider. Liste sırası serbesttir.
+
+Örneğin `{sehir: "İzmir",}` girdisi için `{"sehir": "İzmir"}` beklenir. Yönerge açıklama da istiyorsa Doku tırnaksız anahtarın düzeltildiğini ve sondaki virgülün kaldırıldığını anlatan iki madde arar.
+
+Denetim girdiyi yanıttan bağımsız olarak onarır. Altı tür değişikliği tanır. Bunlar eksik virgülü ekleme, sondaki virgülü kaldırma, tek tırnakları dönüştürme, anahtarları tırnak içine alma, `//` yorumunu kaldırma ve `True/False/None` sabitlerini JSON karşılıklarına dönüştürmedir. Aynı onarım türünün birden fazla örneği tek maddede açıklanabilir. Nesnelerin anahtar sırası değişebilir. Dizilerin sırası, alanlar, türler ve değerler korunmalıdır. Yinelenen anahtarlar reddedilir.
+
+Yönerge ilk satırda, onarılacak veri sonraki satırlarda olmalıdır. Otomatik açıklama eşleştirmesi tanınan Türkçe şablonlarla sınırlıdır. Serbest ifadeler, belirsiz kaçış dizileri ve 262.144 karakteri aşan onarım girdileri incelemeye kalabilir. Doku ayrıca açıkça yalnızca JSON çıktısı isteyen CSV ve YAML dönüşümlerinin çıktı biçimini denetler. Bu dönüşümlerde girdinin bütün alanlarıyla içerik karşılaştırması yapmaz.
+
+Rapor satırlarında `kontroller.json.onarim` çıktı biçimini, `degisiklikler` beklenen düzeltmeleri, `dogrulanan_madde` eşleşen açıklama sayısını verir. `tests/json_onarim_kontrolu.py` ile WM hariç taban dosyasındaki gerçek örnekleri ve bellekte bozulan kopyaları sınayabilirsiniz.
+
+### Metin biçimi
+
+**Ham uyarı**, dosya okunurken bulunan ilk işareti gösterir. **Ön eleme → Metin biçimi** bu uyarıyı v3.3’te ikinci kez, bağlamıyla denetler. Daha önce açılmış bir veriyi yeniden içe aktarmak gerekmez. Yeni tarama yeterlidir.
+
+- `A) Ankara B) İzmir` ve `1) Başla` gibi liste işaretlerini tanır. `1) "Eksik` örneğinde tırnak uyarısı kalır.
+- Tamamlama isteği varsa son soru ve yanıtın sınırını kontrol eder. Örneğin `Dünya Kupası` ile `'nda başladı.` birlikte okunduğunda kesme eki ayırır. İki ileti kaynakta ayrı kalır.
+- `'Define Adası'nın`, `30 °'dir`, `3.5" disket` gibi yazımlarda alıntı, ek ve ölçü işaretlerini ayırt eder. Noktayla biten yabancı kısaltmaların yazımını incelemeye bırakabilir.
+- Geçerli JSON araç tanımlarını ve bazı satır içi Python ifadelerini ayrıştırır. Veri setindeki kodu çalıştırmaz. Önceden olduğu gibi kod bloğu veya araç çağrısı içeren soru ve yanıtlarda genel parantez uyarısı atlanabilir. Kapanmamış yanıt kod bloğu ayrıca işaretlenir.
+
+**Biçim istisnaları** yalnızca ham uyarısı bağlam kontrolünde geçen kayıtları filtreler. Birini açıp ön eleme sonucundaki gerekçeyi okuyabilirsiniz. JSONL raporunda `kontroller.bicim.istisnalar` aynı gerekçeleri listeler. Bir kayıt başka bir kontrolden uyarı alabilir. Bu tarama tüm yazım yanlışlarını ya da kaynak bilgisinin doğruluğunu sınamaz.
+
+### Sayı ekleri
+
+**Ön eleme → Sayı ekleri** için önceden taranmış dosyalarda **Yeni tarama** düğmesini kullanın. Raporun üstündeki sürüm, taramayı yapan Doku sürümüdür. Eski raporu saklamak istiyorsanız önce **Raporu kaydet** seçeneğini kullanın.
+
+Raporda sayı eki başlığını genişletin. **Yanıt**, **Soru** veya **Bağlam** satırındaki kayıt sayısına tıklayın. Bir durum düğmesiyle kaydı açınca yazılan biçim, öneri, sayının son sözcüğü ve gerekçe görünür. İleti ve karakter konumları 1'den başlar. Bir kayıt birden çok uyarı içerebilir. Aynı kayıtta matematiksel sonuç geçebilir ve açıklamanın yazımı için **İncele** önerilebilir.
+
+| Yazılan | Öneri | Gerekçe |
+|---|---|---|
+| `9'e` | `9'a` | Dokuz sözcüğünün son ünlüsü u. |
+| `6'e` | `6'ya` | Altı ünlüyle biter ve yönelme ekinden önce y gelir. |
+| `2023'de` | `2023'te` | Üç sert ünsüzle biter. |
+| `13.00'de` | `13.00'te` | Tam saat on üç diye okunur. |
+| `1950lerde` | `1950'lerde` | Rakamla ek arasında kesme gerekir. |
+| `deponun 1/6'i` | `deponun 1/6'sı` | Payda altı diye okunur ve burada iyelik eki gerekir. |
+| `6⁴'ten` | `6⁴ten` | Üst simgeden sonra ek doğrudan yazılır. |
+| `64ten (altı üssü dörtten)` | `6⁴ten (altı üssü dörtten)` | Parantez içindeki açık okunuş üs gösterimini doğrular. Tek başına `64ten` için öneri `64'ten` olur. |
+
+**v3.2’de okunuş istisnaları** · Sayı eki başlığını genişletip **Okunuş istisnaları** düğmesine tıklayın. Bu düğme, alternatif okunuşla kabul edilen ek varsa görünür. Kayıt ayrıntısında ilgili metin, yeri ve olası okunuşu gösterilir. JSONL raporunda bunlar `kontroller.sayi_eki.istisnalar` altında yer alır. Aynı kayıtta başka bir yanlış ek varsa o uyarı korunur.
+
+- Araç, Silent Hill, Galactica, Hugo … in … ve WrestleMania adlarında sayı İngilizce okunduğunda da ek uyumunu sınar. Örneğin `Silent Hill 2'nun` ifadesinde “two” okunuşu eki açıklayabilir. Tek başına `2'nun` uyarı alır. Adların listesi sınırlıdır. Denetim belirli bir telaffuzu zorunlu tutmaz.
+- `$6'dı` ifadesi “altı dolardı” diye okunabilir. Sayının hemen önünde $, ₺, € veya £ varsa aracın denediği ikinci okunuş para birimiyle biter. Kesmenin yeri ve yazımı her durumda denetlenir.
+- Üslü sayılarda en fazla üç basamaklı üst simgeler taranır. Üst simge kaybı yalnızca hemen sonraki parantezde taban, “üssü” sözcüğü ve ayrılma ekiyle birlikte üs doğrulanabiliyorsa önerilir.
+
+Bu kurallar için [TDK’nin yabancı özel adlara ek getirme açıklamasından](https://tdk.gov.tr/icerik/sikca-sorulan-sorular/yabanci-ozel-adlara-ekler-nasil-getirilir-2/) ve [üslü yazım örneğinden](https://tdk.gov.tr/icerik/yazim-kurallari/kisaltmalar/) yararlanıldı. Eser adları ve para birimleri için ikinci okunuşlar Doku’nun bağlama dayalı yorumlarıdır.
+
+Kural kaynakları Türk Dil Kurumunun [Sayıların Yazılışı](https://tdk.gov.tr/icerik/yazim-kurallari/sayilarin-yazilisi/) ile [Noktalama İşaretleri](https://yazim.tdk.gov.tr/content/09-noktalama-isaretleri.html) sayfalarıdır. Doku yerel kuralları kullanır, internet bağlantısı gerekmez.
+
+Denetim, kullanıcı ve asistan iletilerindeki düz metinlerle soru ve yanıt alanlarını kapsar. Kullanıcı iletisinde satır başında `Bağlam:` ile başlayan bölüm `Soru:` satırına kadar ayrı sayılır. Sistem ve araç rolleri, tanınan kod ve çağrı blokları, bağlantılar ve tamamı JSON nesnesi veya dizisi olan metinler atlanır. Sonuçlar `kontroller.sayi_eki` altında `denetlenen` ve `bulgular` alanlarıyla dışa aktarılır.
+
+**Kapsam sınırı** · Araç tanıdığı ek kalıplarını tarar. Yazıyla yazılmış sayılar, serbest ek zincirleri ve bazı teknik gösterimler kapsam dışındadır. Sayıya bitişik tek harflerde çevrede bir dil ipucu aranır. Yabancı binlik ayıracı, sürüm numarası, özel ad ve alıntılarda okunuş belirsiz olabilir. Birden fazla öneri gösterilebilir. Sayı ekleri aracı uyarı verdiğinde kaydı değiştirmez ve tek başına **Ayır** kararı vermez.
+
+### Matematik ve mantık şablonları
+
+**Ön eleme → Sonuç doğrulama** mevcut denetimlere ek olarak 22 matematik ve 38 mantık şablonunu tanır. Şablon burada aynı çözüm yöntemini kullanan bir soru ailesidir. Aynı yöntemin birden fazla soru yazımı olabilir. Doku önce sorudan beklenen sonucu hesaplar, sonra yanıtta verilen sonucu okur. Şablonun seçiminde kayıt kimliği ve yanıt kullanılmaz.
+
+- **Matematik** için denklemler, geometri, olasılık, kombinasyon, istatistik, diziler, oranlar, faiz ve birim dönüşümleri denetlenir. Kesirli değerler tam oran olarak karşılaştırılır. Birimler ve istenen sade biçim korunur.
+- **Mantık** için önermeler, kıyaslar, koşullu çıkarımlar, küme işlemleri, sıra ve eşleme ipuçları çözülür. Dizi sorularında tanınan kurallar verilen bütün terimlere uymalı ve aynı devamı vermelidir. Sınırlı sayıda terimden tüm olası dizi kuralları çıkarılamaz.
+- **Algoritmalar** için kuyruk, yığın, taban dönüşümü ve bit işlemleri hesaplanır. İkili aramada aralıklar ve orta indisler, kabarcık sıralamasında ara listeler ve takas sayıları da karşılaştırılır.
+- **Python çıktısı** için 14 tanınan kod kalıbındaki verilerle Doku kendi hesabını yapar. Yanıttaki çıktı bloğunun satırları ve anlamlı boşlukları korunur. Dosyadan okunan kod çalıştırılmaz.
+
+Rapordaki **çözüm şablonu** satırını açın. Şablonun sayısına tıklarsanız o gruptaki kayıtları görürsünüz. Bir kaydın durumunu açıp **Hesabı ve yanıtı karşılaştır** seçeneğini kullanın. JSONL raporunda `kontroller.hesap` altında `sablon`, `cozuldu`, `beklenen`, `okunan`, `durum` ve `gerekce` alanları bulunur. Okunamayan yanıt için `okunan` alanı bulunmayabilir. Uzun değerlerin raporda ilk 600 karakteri gösterilir.
+
+`math_reasoning` veya `logic_reasoning` kategorisindeki bir soru çözülemezse Doku **İncele** önerir. Güvenle ayrıştırılamayan yanıtlar ve belirsiz çözümler de incelemeye gider. Açık bir sonuç uyuşmazlığında **Ayır** önerilebilir. Hiçbir karar kaydı silmez. **Geçti** kararı istenen sonuçları ve desteklenen ara adımları kapsar. Serbest açıklamalar ve öğreticilik ayrıca değerlendirilmelidir.
+
+WM hariç taban dosyasında regresyon testi için `python -X utf8 tests/sablon_kontrolu.py DOSYA.jsonl` çalıştırılabilir. Test, bu dosyanın yanıt biçimlerini bekler. Her yanıtı önce özgün hâliyle, sonra sonucu değiştirilmiş bir bellek kopyasıyla sınar. Dosyayı değiştirmez.
+
+### Komut satırı
+
+Aynı taramayı tarayıcı açmadan çalıştırabilirsiniz. İlk komut tüm araçları, ikinci ve üçüncü komutlar ise birer denetimi çalıştırır. Son komut sürümü gösterir.
+
+~~~bash
+python -X utf8 doku.py --on-eleme ornek.jsonl
+python -X utf8 doku.py --on-eleme kayitlar.jsonl --kontrol arac
+python -X utf8 doku.py --on-eleme kayitlar.jsonl --kontrol sayi_eki
+python -X utf8 doku.py --on-eleme kayitlar.jsonl --kontrol odeme ad_tekrari
+python -X utf8 doku.py --version
+~~~
+
+`--kontrol` seçeneği bir veya daha fazla araç kabul eder. Araç adları `yapi`, `tekrar`, `bicim`, `sayi_eki`, `odeme`, `hesap`, `json`, `python`, `arac`, `temizlik`, `baglam`, `ad_tekrari`, `benzer` ve `dil` şeklindedir. Komut, özet ile raporun yolunu JSON olarak standart çıktıya yazar. Rapor varsayılan olarak `calisma/ciktilar` klasöründe kalır. Geçici çalışma kopyası işlem sonunda kaldırılır.
+
+
 ## Yerel model
 
 **Ayarlar** bölümünde protokolü seçin, yerel sunucunun adresini girin, **Bağlantıyı sına** ile model listesini alın ve kaydedin. Modeli ayrıca başlatmanız gerekir. Adres ve model tarayıcıda tutulur. İsteğe bağlı anahtar sayfa kapandığında unutulur.
@@ -94,7 +247,41 @@ Doku yalnızca yerel HTTP adreslerine istek gönderir. Model sunucunuzun istekle
 
 - **Yapay zekâya sor** en fazla 12 kısaltılmış örnek kullanır. Araç izni verirseniz model seçilen kapsamda kayıt okuma, alan sayma ve metin arama araçlarını çağırabilir. Bu araçlar veriyi değiştiremez.
 - Çeviri için bir veya daha çok alan yolunu virgülle ayırın. Boş alan doldurma hedef için kayıt bağlamını modele iletir. Kalite puanı 0–100 arasında seçtiğiniz alana yazılır. Ardından **Kalite kontrolü** ekranında alt eşik belirleyerek uygun kayıtları filtreleyip dışa aktarın.
-- Toplu model işlemleri sırayla çalışır ve uzun sürebilir. Önizleme ilk değişen kaydı gösterir. Uygula düğmesi modeli yeniden çağırır. Yanıt değişebilir. 60.000 karakteri aşan tekil model girdileri reddedilir. Modelin bağlam sınırı daha küçük olabilir. Boş veya geçersiz yanıt işlemi durdurabilir. Önce küçük bir seçimde deneyin ve çıktıları gözden geçirin.
+- Toplu model işlemleri sırayla çalışır ve uzun sürebilir. Puanlamada önizleme ilk değerlendirilebilir kaydı, diğer model işlemlerinde ilk değişen kaydı gösterir. Uygula düğmesi modeli yeniden çağırır. Yanıt değişebilir. 60.000 karakteri aşan tekil model girdileri reddedilir. Modelin bağlam sınırı daha küçük olabilir. Boş veya geçersiz yanıt işlemi durdurabilir. Önce küçük bir seçimde deneyin ve çıktıları gözden geçirin.
+
+## Kalite raporu
+
+1. **Kalite kontrolü → Örnek rapor** ile elle hazırlanmış bir örneğe bakın. Bu adımda model gerekmez.
+2. Kendi kayıtlarınızı değerlendirmek için yerel modeli **Ayarlar** üzerinden bağlayın. Birkaç kayıt seçin ve **Kalite kontrolü → Yapay zekâ ile puanla** ekranını açın.
+3. Soru ve yanıtın birlikte değerlendirilmesi için sohbet verisinde `messages`, düz kayıtlarda örneğin `soru, yanıt` seçin. Alanı boş bırakırsanız Doku önceki değerlendirmeleri ayırıp kaydı gönderir. Alan seçimi modele giden içeriği sınırlar. Yerel boş yanıt ve hesap denetimleri kaydın tamamına bakabilir.
+4. **Önizle** ile ilk uygun kaydı kontrol edin. **Uygula** modeli yeniden çağırır. Çalışma kopyasında seçili kapsam güncellenir. Son değişikliği **Geri al** ile geri alabilirsiniz.
+5. Tabloya eklenen **Puan ve gerekçe** düğmesini açın. **Kalite kontrolü** ekranında toplam veya tek bir ölçüt için eşik belirleyin. Örneğin doğruluk için 30 üzerinden 25 seçebilirsiniz. Eşiği geçenler filtresi o raporda elenenleri dışarıda bırakır. **Elenenleri göster** bu kayıtları ayrı listeler.
+
+| Ölçüt | En yüksek puan | Alan anahtarı |
+|---|---:|---|
+| Bilgi ve cevap doğruluğu | 30 | `dogruluk` |
+| Soru ve cevap uyumu | 20 | `uyum` |
+| Mantıksal tutarlılık | 15 | `tutarlilik` |
+| Türkçe dil ve anlatım kalitesi | 15 | `turkce` |
+| Öğreticilik ve açıklama yeterliliği | 10 | `ogreticilik` |
+| Biçim ve şema doğruluğu | 5 | `bicim` |
+| Özgünlük ve tekrar kontrolü | 5 | `ozgunluk` |
+
+Doku, her kayıt için modelden tek bir JSON nesnesinde yedi tam sayı puanı, yedi Türkçe gerekçeyi ve varsa kritik hata açıklamalarını ister. Toplamı kendisi hesaplar. Eksik gerekçe, geçersiz yapı veya sınır dışı puan olursa işlem durur ve o işlemdeki değişiklikler geri alınır. Modelin verdiği gerekçelerin doğruluğunu örnekler üzerinden kontrol edin.
+
+### Saklama ve filtreleme
+
+Toplam alanı `puan` ise ayrıntılar `puan_detay` altındadır. Dosyada hazır puanlar varsa arayüz yeni bir alan önerir. Örneğin `puan_model` ve `puan_model_detay`. Aynı adlarla tekrar puanlarsanız ilgili sonuçlar güncellenir. Yanıt metnini değiştirirseniz puanlamayı tekrar çalıştırın. JSONL olarak dışa aktardığınızda rapor da korunur.
+
+- `puan_detay.kriterler.dogruluk.puan`, `azami` ve `gerekce` alanları ölçütün puanını, sınırını ve açıklamasını tutar.
+- `ham_toplam` yedi puanın toplamıdır. Kritik hata varsa `elendi` doğru olur, `kritik_hatalar` nedenleri içerir ve `toplam` ile ana puan 0 olur. Kayıt silinmez.
+- Bozuk JSON kayıtları puanlanamaz. Bunlar ayrı **Bozuk JSON** filtresinde kalır. Seçilen alanlardan hiçbiri yoksa kayıt atlanır. Parantez ve tırnak uyarısı tek başına eleme nedeni sayılmaz.
+
+### Yerel kontrollerin kapsamı
+
+- Doku yaygın yanıt alanlarındaki boş değerleri ve yanıtsız sohbetleri model çağırmadan eler. Araç çağrısı taşıyan boş asistan mesajını cevap eksikliği olarak saymaz.
+- Değerlendirilen içerik önceki bir kayıtla birebir aynıysa sonraki kaydın özgünlüğü 0/5 olur ve ilk kayıt numarası gerekçeye eklenir. Karşılaştırma çalışma kopyasını kapsar. Sohbetlerde mesajlar, diğer kayıtlarda kimlik ve kaynak gibi üst bilgiler çıkarıldıktan sonra kalan içerik kullanılır. Benzer anlamlı farklı metinleri bu yöntemle bulamazsınız.
+- Doku ayrıca düz tam sayı yanıtlı basit toplama, çıkarma ve çarpma sorularını ve OPUS’un iki etaplı ortalama hız şablonundaki belirli açıklama çelişkisini denetler. Bu kontrollerdeki açık hatalar ilgili puanı sıfırlar ve kaydı eler. Diğer içeriklerde bilgi ve hesap doğruluğu yerel modelin değerlendirmesine bağlıdır.
 
 ## Doğrulama
 

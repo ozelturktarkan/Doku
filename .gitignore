@@ -12,3 +12,4 @@ __pycache__/
 *.part
 *.upload
 *.zip
+!/Eski Sürümler/Doku-*.zip

@@ -7,6 +7,7 @@ import re
 import time
 import uuid
 
+import kalite
 from veri import (OUT, TMP, MISSING, blank, connect, describe, dump, encode, escape, finish_meta,
                   get, leaves, meta, parse, pick, put, refs, scope, string, tokens, track,
                   unpack, wrap, LIMIT)
@@ -116,7 +117,7 @@ def frequency(c, p, m, progress):
                 count=count, missing=missing, empty=empty)
 
 
-def transform(p):
+def transform(p, lookup=None):
     op, field = p['op'], p.get('field','')
     path = tokens(field)
     if op in ('rename','drop','number','fill','move') and not path:
@@ -136,7 +137,7 @@ def transform(p):
         fill = parse(p['value']) if p.get('typed') else p['value']
     if op == 'ai':
         from model import assistant
-        return assistant(p)
+        return assistant(p, lookup)
     def run(x, i, r, err):
         if op == 'edit':
             return parse(p['body'])
@@ -223,6 +224,8 @@ def mutate(c, p, m, progress):
     op = p['op']
     preview = bool(p.get('preview'))
     saved = copy.deepcopy(m)
+    scoring = op=='ai' and p.get('task')=='score'
+    stats = dict(scored=0, rejected=0, broken=0, missing=0) if scoring else {}
     if op == 'undo':
         last = get(c, 'last')
         if not last:
@@ -246,7 +249,8 @@ def mutate(c, p, m, progress):
         if op == 'edit' and (p.get('scope') != 'selected' or len(p['ids']) != 1):
             raise ValueError('Düzenleme için tek bir kayıt seçin.')
         sql, n = scope(c, p, m)
-        run = transform(p)
+        lookup = kalite.duplicates(c,p,progress,m['count'],sql) if scoring else None
+        run = transform(p,lookup)
         count, examples = 0, []
         # Stable source order. Only non-key columns are changed during iteration.
         cursor = c.cursor()
@@ -256,6 +260,16 @@ def mutate(c, p, m, progress):
             try:
                 x = json.loads(body)
                 y = run(x, i, r, err)
+                if scoring:
+                    if y is x:
+                        stats['broken' if err and err.startswith('JSON ·') else 'missing'] += 1
+                        continue
+                    detail = y[kalite.target_name(p)+'_detay']
+                    stats['scored'] += 1
+                    stats['rejected'] += int(detail['elendi'])
+                    if preview:
+                        return dict(examples=[dict(r=r,report=detail,before=sample(x))],
+                                    changed=int(encode(y)!=body),partial=True,**stats)
                 after = None if y is MISSING else encode(y)
             except Exception as ex:
                 raise ValueError(f'Kayıt {r} · {ex}') from ex
@@ -278,12 +292,12 @@ def mutate(c, p, m, progress):
                 new_issue = track(m,wrap(y))
                 cursor.execute('UPDATE rows SET body=?,err=? WHERE r=?',(after,new_issue,r))
         if preview:
-            return dict(examples=examples, changed=count, partial=op=='ai')
+            return dict(examples=examples, changed=count, partial=op=='ai', **stats)
     if count:
         arrange(m,p)
         finish_meta(c,m)
         put(c,'last',dict(before=saved, changed=count, op=op))
-    return dict(changed=count, meta=describe(c))
+    return dict(changed=count, meta=describe(c), **stats)
 
 
 PLACEHOLDER = re.compile(r'\{\{\s*([^{}]+?)\s*\}\}')
