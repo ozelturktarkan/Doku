@@ -1,0 +1,41 @@
+name: Doku v3.7 paketini yayımla
+on:
+  push:
+    branches:
+      - release/v3.7
+
+permissions:
+  contents: write
+
+concurrency: doku-v3-7
+
+jobs:
+  release:
+    if: github.repository == 'ozelturktarkan/Doku'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Paketi ve Türkçe sürüm notlarını doğrula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for file in Doku-v3.7.zip SURUM-NOTLARI.md; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/release/$file?ref=$GITHUB_SHA" \
+              -H 'Accept: application/vnd.github.raw+json' > "$file"
+          done
+          echo 'aa123ce996199c10b56b4d3fee6b3c3ffd8b8bb66f37832fa9d89a948ef8c075  Doku-v3.7.zip' | sha256sum -c -
+          echo 'f0a80a81f69196ae6eb27149e29a7311b660155374b40243a2df005a26327389  SURUM-NOTLARI.md' | sha256sum -c -
+          unzip -tq Doku-v3.7.zip
+      - name: Doku v3.7 sürümünü yayımla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v3.7" --jq '.[] | select(.ref == "refs/tags/v3.7") | .object.sha')
+          test -z "$existing" || test "$existing" = "1dfe9275aa9ec3ad403cfc571b02fc4b08db1ecb"
+          gh release create v3.7 Doku-v3.7.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --target 1dfe9275aa9ec3ad403cfc571b02fc4b08db1ecb \
+            --title 'Doku v3.7 · Ödeme yeterliliği ve kişi adından bağımsız tekrar tespiti' \
+            --notes-file SURUM-NOTLARI.md
