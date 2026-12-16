@@ -16,14 +16,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Paketi ve Türkçe sürüm notlarını doğrula
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for file in Doku-v3.7.zip SURUM-NOTLARI.md; do
-            gh api "repos/$GITHUB_REPOSITORY/contents/release/$file?ref=$GITHUB_SHA" \
-              -H 'Accept: application/vnd.github.raw+json' > "$file"
-          done
+          git init -q
+          git fetch --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git show "$GITHUB_SHA:release/Doku-v3.7.zip" > Doku-v3.7.zip
+          git show "$GITHUB_SHA:release/SURUM-NOTLARI.md" > SURUM-NOTLARI.md
           echo 'aa123ce996199c10b56b4d3fee6b3c3ffd8b8bb66f37832fa9d89a948ef8c075  Doku-v3.7.zip' | sha256sum -c -
           echo 'f0a80a81f69196ae6eb27149e29a7311b660155374b40243a2df005a26327389  SURUM-NOTLARI.md' | sha256sum -c -
           unzip -tq Doku-v3.7.zip
