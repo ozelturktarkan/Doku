@@ -2,6 +2,8 @@
 
 # Doku v3.7 · Türkçe metin ve veri kalitesi denetimi
 
+**[Doku v3.7’yi indir (ZIP)](https://github.com/ozelturktarkan/Doku/releases/download/v3.7/Doku-v3.7.zip)** · [Sürüm notları](https://github.com/ozelturktarkan/Doku/releases/tag/v3.7)
+
 **Doku**, büyük veri setlerini kendi bilgisayarınızda inceleyip düzenleyebileceğiniz Türkçe bir web uygulamasıdır. JSONL dosyalarını satır satır, JSON dizilerini kayıt kayıt okur. Çalışma kopyasını SQLite'ta tutar ve tarayıcıya yalnızca görüntülediğiniz sayfayı gönderir.
 
 **Python 3.11+** · **Ek paket gerektirmez** · **JSONL, NDJSON, JSON, TXT, Markdown, CSV ve TSV**
@@ -10,7 +12,7 @@
 
 ## Hızlı başlangıç
 
-1. GitHub’da **Code → Download ZIP** seçeneğiyle projeyi indirin ve arşivi çıkarın. Güncel v3.7 için `doku.py` dosyasının bulunduğu ana klasörü açın.
+1. [Doku-v3.7.zip](https://github.com/ozelturktarkan/Doku/releases/download/v3.7/Doku-v3.7.zip) dosyasını indirin ve arşivi çıkarın. `doku.py` dosyasının bulunduğu `Doku-v3.7` klasörünü açın.
 2. Windows'ta **BASLAT.bat** dosyasını çift tıklayın. Komut satırını tercih ediyorsanız proje klasöründe aşağıdaki komutu çalıştırın.
 3. Tarayıcıda [127.0.0.1:8787](http://127.0.0.1:8787/) adresini açın. İlk açılışta 24 örnek kayıt gelir.
 
