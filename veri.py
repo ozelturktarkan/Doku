@@ -230,6 +230,40 @@ def inspect_fields(x, path='', depth=0):
             yield from inspect_fields(v, path+'[]', depth+1)
 
 
+def raw_issue(x):
+    """Ön elemede, içe aktarımda elenen adayların gerekçelerini de göster."""
+    for path,v in inspect_fields(x):
+        if isinstance(v,str) and (problem := check_text(v)):
+            return path+' · '+problem
+
+
+def contextual_issue(x,err):
+    if not err or err.startswith('JSON ·'):
+        return err
+    # Metin kurallarını yalnızca ilk tarama bir aday bulduğunda yükle.
+    import bicim
+    status,reason,*_ = bicim.kontrol(x,*bicim.pair(x),err)
+    return None if status=='gecti' else reason
+
+
+def refresh_issues(c,m):
+    """Eski kopyaların yalnızca kayıtlı biçim uyarılarını yeniden değerlendir."""
+    if m.get('context_checked'):
+        return
+    for r,body,err in c.execute('SELECT r,body,err FROM rows WHERE err IS NOT NULL'):
+        if err.startswith('JSON ·'):
+            continue
+        issue=contextual_issue(wrap(json.loads(body)),err)
+        if issue!=err:
+            c.execute('UPDATE rows SET err=? WHERE r=?',(issue,r))
+    m['issues']=c.execute('SELECT COUNT(err) FROM rows').fetchone()[0]
+    m['context_checked']=True
+    put(c,'meta',m)
+    if any(rule.get('op')=='issues' for rule in (get(c,'filter') or {}).get('rules',[])):
+        c.execute('DELETE FROM hits')
+        c.execute("DELETE FROM info WHERE k='filter'")
+
+
 def track(m, x, sign=1, err=None):
     fields = m['fields']
     m['count'] += sign
@@ -246,10 +280,12 @@ def track(m, x, sign=1, err=None):
             seen.add(path)
         if not blank(v):
             counts[2] += sign
-        if not err and isinstance(v, str):
+        if sign>0 and not err and isinstance(v, str):
             problem = check_text(v)
             if problem:
                 err = path + ' · ' + problem
+    if sign>0 and err:
+        err = contextual_issue(x,err)
     if err:
         m['issues'] += sign
         if err.startswith('JSON ·'):
@@ -396,7 +432,7 @@ def ingest(p, progress):
     fmt = p['format']
     c = connect(p['id'], True)
     m = dict(id=p['id'], name=p['name'], format=fmt, size=size, fields={}, count=0,
-             issues=0, broken=0, demo=p.get('demo', False))
+             issues=0, broken=0, context_checked=True, demo=p.get('demo', False))
     encoding = p.get('encoding', 'utf-8-sig')
     if encoding not in ('utf-8-sig', 'utf-16', 'cp1254', 'iso8859-9'):
         raise ValueError('Desteklenmeyen kodlama.')

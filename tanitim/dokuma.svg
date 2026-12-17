@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="76" viewBox="0 0 1152 76" role="img" aria-label="Lacivert zemin üzerine turkuaz, mor ve sarı kilim motifleri">
+  <defs>
+    <path id="koc" d="m0 0 7-7h7l5 5-5 5-4-4 3-3h-4l-5 5 9 9-3 3L0 3l-10 10-3-3 9-9-5-5h-4l3 3-4 4-5-5 5-5h7Z"/>
+    <pattern id="kilim" patternUnits="userSpaceOnUse" width="144" height="76">
+      <path fill="#8b82ea" d="M0 6h144v1H0zm0 63h144v1H0Z"/>
+      <path stroke="#eec478" stroke-width="3" stroke-dasharray="4 8" d="M0 11h144M0 65h144"/>
+      <g transform="translate(36 38)">
+        <path fill="#8ce9cf" d="m0-23 7 7v5h5v5h5l6 6-6 6h-5v5H7v5l-7 7-7-7v-5h-5V6h-5l-6-6 6-6h5v-5h5v-5Z"/>
+        <path fill="#403982" d="m0-12 12 12L0 12-12 0Z"/>
+        <path fill="#fff0ba" d="m0-5 5 5-5 5-5-5Z"/>
+      </g>
+      <g fill="#c1b8ff"><use href="#koc" transform="translate(108 28)"/><use href="#koc" transform="translate(108 48) rotate(180)"/></g>
+      <g fill="#f0bd72"><path d="m72 23 5 5-5 5-5-5Zm0 20 5 5-5 5-5-5Zm-72-14 9 9-9 9-9-9Zm144 0 9 9-9 9-9-9Z"/></g>
+    </pattern>
+  </defs>
+  <rect width="1152" height="76" rx="8" fill="#221d53"/>
+  <rect width="1152" height="76" rx="8" fill="url(#kilim)"/>
+</svg>

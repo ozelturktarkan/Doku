@@ -97,7 +97,7 @@ function renderMeta(){
  $('#undo').title=m?.undo?'Son değişikliği geri al · '+fmt(m.undo.changed)+' kayıt':'Geri alınabilecek işlem yok'
  $('#badge').textContent=m?.issues?fmt(m.issues):''
  $('#heading').innerHTML=m?`<h1 class="ellipsis" title="${esc(m.name)}">${esc(m.name)}</h1><span class="pill">${esc(m.format.toUpperCase())}</span>${m.demo?'<span class="sample">Örnek veri</span>':''}${icon('info','more','Dosya ayrıntıları')}`:'<h1>Veri tablosu</h1>'
- $('#metrics').innerHTML=[['layers','Toplam kayıt',m?.count,'info'],['columns','Alan sayısı',m?.columns.length,'fields'],['warn','Ham uyarı',m?.issues,'quality'],['select','Seçili kayıt',sel.size,'selection']].map(([ico,title,n,act],i)=>`<div class="metric m${i}" data-act="${act}" role="button" tabindex="0"><span class="tile">${ic(ico,22)}</span><div><small>${title}</small><strong ${i===3?'id="selectedCount"':''}>${fmt(n||0)}</strong></div></div>`).join('')
+ $('#metrics').innerHTML=[['layers','Toplam kayıt',m?.count,'info'],['columns','Alan sayısı',m?.columns.length,'fields'],['warn','Dosya uyarısı',m?.issues,'quality'],['select','Seçili kayıt',sel.size,'selection']].map(([ico,title,n,act],i)=>`<div class="metric m${i}" data-act="${act}" role="button" tabindex="0"><span class="tile">${ic(ico,22)}</span><div><small>${title}</small><strong ${i===3?'id="selectedCount"':''}>${fmt(n||0)}</strong></div></div>`).join('')
 }
 function context(){
  $('#selectedCount').textContent=fmt(sel.size)
@@ -150,8 +150,8 @@ function render(){
   const width=k==='id'?98:isCat(k)?130:(isScore(k)||reportKeys.includes(k))?112:typeof v==='number'?114:0
   return {k,width,ico:isCat(k)?'tag':typeof v==='number'||k==='id'?'hash':typeof v==='object'?'json':'text'}
  })
- const screenHead=m?.eleme?'<th style="width:128px">'+btn('screen','Ön eleme','select')+'</th>':''
- const min=(m?.eleme?128:0)+columns.reduce((n,c)=>n+(c.width||175),m?.max>99999?179:142)
+ const screenHead=m?.eleme?'<th style="width:165px">'+btn('screen','Ön eleme','select')+'</th>':''
+ const min=(m?.eleme?165:0)+columns.reduce((n,c)=>n+(c.width||175),m?.max>99999?179:142)
  const head=columns.length?columns.map(({k,width,ico})=>`<th ${width?'style="width:'+width+'px"':''}><button data-act="column" data-key="${esc(k)}" title="${esc(k)} · Alan işlemleri">${ic(ico,15)}<span class="ellipsis">${esc(k||'(boş)')}</span>${ic('down',12)}</button></th>`).join(''):'<th>JSON</th>'
  $('#grid').innerHTML=rows.length?`<table style="min-width:${Math.max(min,460)}px"><thead><tr><th class="sel" style="width:44px"><input type="checkbox" id="selectPage" title="Bu sayfayı seç" aria-label="Bu sayfayı seç"></th><th class="num" style="width:${m.max>99999?94:m.max>999?74:51}px">#</th>${screenHead}${head}<th style="width:47px"></th></tr></thead><tbody>${rows.map(row=>`<tr data-row="${row.r}"><td class="sel"><input type="checkbox" data-r="${row.r}" aria-label="${row.r}. kaydı seç"></td><td class="num">${row.err?' <span class="warn" title="'+esc(row.err)+'">'+ic('warn',12)+fmt(row.r)+'</span>':fmt(row.r)}</td>${screenCell(row)}${columns.length?columns.map(({k})=>`<td class="${k==='id'?'code':''}">${cell(k,Object.hasOwn(row.data,k)?row.data[k]:null,row.r)}</td>`).join(''):`<td class="jsonline">${jsoncolor(row.raw)}</td>`}<td class="sel">${btn('edit','','edit','cellbtn',`title="Kayıt ${row.r} · düzenle" data-r="${row.r}"`)}</td></tr>`).join('')}</tbody></table>`:`<div class="empty">${ic(m?.filter?'search':'folder',34)}<h2>${m?.filter?'Eşleşen kayıt yok':'Henüz kayıt yok'}</h2>${m?.filter?btn('clear','Filtreyi kaldır'):btn('import','Dosya aç','plus','primary')}</div>`
  $('#grid').scrollTop=0
@@ -195,7 +195,7 @@ async function ingest(){
  const info=await job('import',p)
  close();uploadFile=null
  await load(info.id)
- toast(fmt(info.count)+' kayıt açıldı'+(info.issues?' · '+fmt(info.issues)+' ham uyarı':''))
+ toast(fmt(info.count)+' kayıt açıldı'+(info.issues?' · '+fmt(info.issues)+' dosya uyarısı':''))
 }
 function info(){
  dialog('Dosya ayrıntıları','file',`<h3>${esc(m.name)}</h3>${note(`${fmt(m.count)} kayıt · ${fmt(m.columns.length)} ana alan · ${fmt(paths().length)} alan yolu<br>Kaynak boyutu ${fmt(m.size)} bayt<br>Son değişiklik ${new Date(m.updated*1000).toLocaleString('tr-TR')}`)}${help('Çalışma kopyası kapatıp açtığınızda korunur. Kopyayı silmek kaynak dosyayı ve dışa aktarılan dosyaları etkilemez.') }`,btn('forget','Çalışma kopyasını sil','trash','danger')+btn('close','Kapat'))
@@ -321,7 +321,7 @@ function scoreTarget(){
 function limits(){
  return '<div class="q-limits">'+rubric.map(({label,maximum,description})=>`<div title="${esc(description)}"><span>${esc(label)}</span><b>${maximum}</b></div>`).join('')+'</div>'
 }
-/* Doku v3.7 · Çevrimdışı ön eleme */
+/* Doku v3.14 · Çevrimdışı ön eleme */
 function screenCell(row){
  if(!m.eleme)return ''
  const label=states[row.state]
@@ -332,11 +332,11 @@ function screening(){
  const old=m.eleme
  const options=Object.entries(checks).map(([k,[name,hint]])=>
   `<label class="screen-choice"><input type="checkbox" id="check-${k}" ${!old||!Object.hasOwn(old.tools,k)||old.checks.includes(k)?'checked':''}><span>${esc(name)}<small>${esc(hint)}</small></span></label>`).join('')
- dialog('Araç çağrısıyla sınama','select',
-  `<div class="line"><h3>Doku v3.7 · Ön eleme</h3><span class="grow"></span><span class="pill">Model gerekmez</span></div>`+
+ dialog('Ön eleme denetimleri','select',
+  `<div class="line"><h3>Türk Veri İşleme Dokusu · v3.14</h3><span class="grow"></span><span class="pill">Model gerekmez</span></div>`+
   help('Yalnızca bu bilgisayarda çalışır. Veri setindeki kod ve araçlar çalıştırılmaz. Kayıtlar ve puanlar değişmez.')+
   scopeUI()+`<div class="screen-options">${options}</div>`+
-  help('Her taramada bozuk JSON satırları ayrılır. '+(old?'Yeni tarama son raporun yerini alır. ':'')+'Anlamsal doğruluk için daha sonra yerel modelle puanlayabilirsiniz.'),
+  help('Her taramada bozuk JSON satırları işaretlenir. '+(old?'Yeni tarama son raporun yerini alır. ':'')+'Anlamsal doğruluk için daha sonra yerel modelle puanlayabilirsiniz.'),
   (old?btn('screen','Son rapora dön','left'):btn('close','Vazgeç','','ghost'))+btn('runScreen','Ön elemeyi başlat','select','primary'),true)
 }
 async function runScreen(){
@@ -404,6 +404,17 @@ function textGroups(s){
   help('Kayıt sayısına tıklayarak filtreleyin. Bir kayıt birden fazla grupta yer alabilir. Farklı bağlamlı çiftler ve benzer şablonlar tek başına uyarı oluşturmaz.')+
   `<div class="screen-stats"><div class="screen-stat"><span>Grup</span><span>Kayıt</span><span>İşaretli</span></div>${rows}</div></details>`
 }
+function operationGroups(s){
+ const g=s.operation_groups
+ if(!g?.groups)return ''
+ const rows=Object.entries(g.kinds).sort(([,a],[,b])=>b.groups-a.groups).map(([key,t])=>
+  `<div class="screen-stat"><span>${esc(t.name)}<small>${fmt(t.groups)} grup</small></span>${btn('screenFilter',fmt(t.members),'filter','q-button tinted','data-key="'+esc(key)+'" title="Bu türün tüm üyeleri"')}<span>${fmt(t.extra)}</span></div>`).join('')
+ return '<details open class="q-source solution-groups"><summary>Aynı işlem ve girdiler · '+fmt(g.groups)+' grup</summary>'+
+  help('İlk soru karşılaştırma örneğidir. Diğer sorular incelemeye alınır. Birden fazla anlatım eğitim için yararlı olabilir. Sayılar ve filtreler taranan kapsamı gösterir.')+
+  '<div class="line wrap">'+btn('screenFilter','Tüm üyeler · '+fmt(g.members),'filter','tinted','data-key="islem_grubu"')+
+  (g.extra?btn('screenFilter','İlk örnek dışındakiler · '+fmt(g.extra),'filter','tinted','data-key="islem_tekrari"'):'')+'</div>'+
+  '<div class="screen-stats"><div class="screen-stat"><span>İşlem türü</span><span>Kayıt</span><span>İşaretli</span></div>'+rows+'</div></details>'
+}
 function paymentAndNameGroups(s){
  const p=s.payments,g=s.name_groups
  const filter=(key,label,n)=>n?btn('screenFilter',label+' · '+fmt(n),'filter','tinted','data-key="'+key+'"'):''
@@ -421,12 +432,42 @@ function paymentAndNameGroups(s){
  }
  return html
 }
+function overlapSummary(s){
+ if(!s.overlap)return ''
+ const rows=Object.entries(s.overlap).map(([key,g])=>{
+  const n=g.members?btn('screenFilter',fmt(g.members),'filter','q-button tinted','data-key="'+key+'_es" title="Tüm eşleşen kayıtlar"'):'0'
+  return `<div class="screen-stat"><span>${esc(checks[key][0])}${g.limited?'<small>Aday sınırına ulaşıldı. Bazı eşleşmeler eksik olabilir.</small>':''}</span>${n}<span>${fmt(g.pairs??g.links)}</span></div>`
+ }).join('')
+ const full=s.scope==='all'
+ return '<details open class="q-source solution-groups"><summary>Ortak metinler ve yanıtlar</summary>'+
+  help('Eşleşen kayıt sayısına tıklayıp iki tarafı da inceleyin. Ortak bir kaynak tek başına hata sayılmaz. Çelişkiler elle doğrulanmalıdır.'+
+    (full?' Her çift bir kez sayılır.':' Diğer kayıt kapsam dışında olabilir. İki taraf da seçiliyse bağlantı iki kez sayılır.'))+
+  '<div class="screen-stats"><div class="screen-stat"><span>Denetim</span><span>Eşleşen</span><span>'+(full?'Çift':'Bağlantı')+'</span></div>'+rows+'</div></details>'
+}
 function textDetails(k,x,r){
- if((k==='benzer'||k==='ad_tekrari')&&x.eslesen){
+ if(x.eslesmeler?.length){
+  const extra=x.adet>x.eslesmeler.length?' · İlk '+fmt(x.eslesmeler.length)+' gösteriliyor':''
+  const items=x.eslesmeler.map(i=>{
+   const score=i.benzerlik==null?'':' · Yanıt benzerliği %'+fmt(i.benzerlik)
+   const count=i.kelime?' · '+fmt(i.kelime)+' ardışık ortak kelime':''
+   const pos=i.baslangic?'Başlangıç '+fmt(i.baslangic)+'. ve '+fmt(i.diger_baslangic)+'. kelime':''
+   const peer=i.diger?'<p><b>#'+fmt(i.eslesen)+'</b> '+esc(i.diger)+'</p>':''
+   const common=i.ortak?'<p><b>Ortak bölüm</b> '+esc(i.ortak)+'</p>':''
+   const label=k==='paragraf'?'Ortak bölüm':'#'+fmt(r)
+   return `<details class="q-source"><summary>#${fmt(i.eslesen)} · ${esc(i.tur)}${score}${count}</summary>
+    <p><b>${label}</b> ${esc(i.kesit)}</p>${peer}${common}<small>${pos}</small>
+    ${btn('similarRows','#'+fmt(i.eslesen)+' ile karşılaştır','compare','tinted',`data-r="${r}" data-ref="${i.eslesen}"`)}</details>`
+  }).join('')
+  const note=k==='celiski'?'Önce iki iddianın öznesini, kapsamını ve doğruluğunu kontrol edin.':k==='paragraf'?'Aynı kaynağı farklı sorularda kullanmak mümkün. Konumlar kaynak içindeki kelime sırasını gösterir.':'Karşılaştırmada yalnızca yanıt metni puanlanır.'
+  return '<p>'+fmt(x.adet)+' eşleşme'+extra+'</p>'+help(note)+items
+ }
+
+ if(['tekrar','cagri_tekrari','benzer','ad_tekrari','islem_tekrari'].includes(k)&&x.eslesen){
   const score=x.benzerlik==null?'':' · %'+fmt(x.benzerlik)+' metin benzerliği'
+  const prefix=k==='islem_tekrari'?'islemgrup_':'adgrup_'
   return `<p>${esc(x.gerekce)}${score}</p><p>${esc(x.oneri)}</p>`+
    btn('similarRows','#'+fmt(x.eslesen)+' ile karşılaştır','compare','tinted',`data-r="${r}" data-ref="${x.eslesen}"`)+
-   (k==='ad_tekrari'?btn('screenFilter','Grubu göster','filter','tinted','data-key="adgrup_'+x.grup+'"'):'')
+   (x.grup?btn('screenFilter','Grubu göster','filter','tinted','data-key="'+prefix+x.grup+'"'):'')
  }
  const notes=k==='baglam'&&x.istisnalar?.length?
   '<details class="q-source"><summary>Bağlamda karşılığı bulunanlar</summary>'+x.istisnalar.map(i=>
@@ -444,6 +485,23 @@ async function similarRows(b){
   `<h3>#${fmt(ids[0])} ve #${fmt(ids[1])}</h3>`+pair(...values),
   btn('screenRow','Gerekçelere dön','left','primary','data-r="'+ids[0]+'"'),true)
 }
+function dialogGroups(s){
+ const d=s.dialogs
+ if(!d?.records)return ''
+ return '<div class="line wrap">'+btn('screenFilter','Çok turlu hesaplar · '+fmt(d.records)+' kayıt','filter','tinted','data-key="diyalog"')+
+   '<span class="muted">'+fmt(d.turns)+' tur · '+fmt(d.followups)+' takip sorusu · '+fmt(d.flagged)+' işaretli kayıt</span></div>'
+}
+function turnDetails(x){
+ if(!x.turlar?.length)return ''
+ return '<details class="q-source solution-pair" open><summary>Tur tur sonuç doğrulama</summary>'+
+  x.turlar.map(t=>{
+   const base=t.dayanak?' · '+fmt(t.dayanak)+'. tura bağlı':''
+   const values=t.beklenen!=null?'<p>Hesaplanan</p><pre>'+esc(t.beklenen)+'</pre>'+
+     (t.okunan!=null?'<p>Yanıttan okunan</p><pre>'+esc(t.okunan)+'</pre>':''):''
+   return '<div><strong>'+fmt(t.tur)+'. tur'+base+' · '+esc(states[t.durum])+'</strong>'+
+     '<p>'+esc(t.gerekce)+'</p>'+values+(t.esitlik?'<small>'+fmt(t.esitlik)+' sayısal eşitlik denetlendi.</small>':'')+'</div>'
+  }).join('')+'</details>'
+}
 function screenSummary(){
  const s=m.eleme
  if(!s)return screening()
@@ -458,13 +516,19 @@ function screenSummary(){
  dialog('Ön eleme raporu · v'+(s.version||'3'),'select',
   `<div class="line wrap"><h3>${label} · ${fmt(s.total)} kayıt</h3><span class="grow"></span><span class="muted">${fmt(s.calls)} araç çağrısı · ${fmt(s.seconds)} sn</span></div>`+
   `<div class="screen-counts">${cards}</div>`+
-  help('Bir gruba tıklayarak kayıtları filtreleyin. “Geçti” uygulanan kontrollerde sorun bulunmadığını gösterir. “Ayır” işaretli kayıtlar dosyada kalır.')+
+  help('Bir gruba tıklayarak kayıtları filtreleyin. “Geçti” uygulanan kontrollerde sorun bulunmadığını gösterir. “Öncelikli incele” işaretli kayıtlar dosyada kalır.')+
+  (s.review?note('<b>'+fmt(s.review.flagged)+' kayıt · %'+fmt(s.review.percent)+' incelemede</b><br>'+
+   fmt(s.review.matches)+' kayıt benzerlik veya tekrar uyarısı aldı (%'+fmt(s.review.match_percent)+'). '+
+   fmt(s.review.closable)+' kapatma önerisi var. Oranlar taranan kayıtlar içindeki payı gösterir.'+
+   (s.review.flagged?'<div class="line wrap">'+btn('saveReview','İnceleme paketi','export','tinted')+
+     help('Uyarılı kayıtlar ve kapsam içindeki karşılaştırmalar · JSONL · İnsan veya MCP için')+'</div>':'')):'')+
+  overlapSummary(s)+
   `<div class="screen-stats"><div class="screen-stat"><span>Kontrol</span><span>Sınanan</span><span>İşaretli</span></div>${rows}</div>`+
   (s.formatting?.exception_records?btn('screenFilter','Biçim istisnaları · '+fmt(s.formatting.exception_records)+' kayıt','filter','tinted','data-key="bicim_istisna"'):'')+
-  paymentAndNameGroups(s)+textGroups(s)+repairGroups(s)+suffixGroups(s)+solutionGroups(s)+
+  dialogGroups(s)+operationGroups(s)+paymentAndNameGroups(s)+textGroups(s)+repairGroups(s)+suffixGroups(s)+solutionGroups(s)+
   (s.tools.arac.atla?btn('screenFilter','Araç tanımı var, çağrı yok · '+fmt(s.tools.arac.atla),'filter','tinted','data-key="cagrisiz"'):'')+
   (s.calls?help('Çağrının yapısı ve varsa sonuç bağlantısı denetlenir. Araç seçiminin uygunluğu ve sonucun doğruluğu değerlendirilmez.'):'')+
-  help('İşaretli sayısı o kontrolde “İncele” veya “Ayır” önerilen kayıtlardır. Bir kayıt birden fazla kontrolde işaretlenebilir. Rapor, veri düzenlendiğinde temizlenir.'),
+  help('İşaretli sayısı o kontrolde “İncele” veya “Öncelikli incele” önerilen kayıtlardır. Bir kayıt birden fazla kontrolde işaretlenebilir. Rapor, veri düzenlendiğinde temizlenir.'),
   btn('screenSetup','Yeni tarama','settings')+btn('saveScreen','Raporu kaydet','export')+btn('close','Tabloya dön','table','primary'),true)
 }
 async function screenFilter(b){
@@ -476,8 +540,9 @@ async function screenRow(b){
  const report=row.eleme
  if(!report)throw Error('Bu kayıt son taramanın kapsamı dışında.')
  const details=Object.entries(report.kontroller).map(([k,x])=>{
-  const comparison=x.cozuldu?`<details class="q-source solution-pair" ${x.durum==='gecti'?'':'open'}><summary>Hesabı ve yanıtı karşılaştır</summary>
-    <p>Hesaplanan</p><pre>${esc(x.beklenen)}</pre><p>Yanıttan okunan</p><pre>${esc(x.okunan??'Ayrıştırılamadı')}</pre></details>`:''
+  const code=x.yontem==='statik_ast'
+  const comparison=x.turlar?turnDetails(x):x.cozuldu?`<details class="q-source solution-pair" ${x.durum==='gecti'?'':'open'}><summary>${code?'İşlev ve örnek testler · Statik kontrol':'Hesabı ve yanıtı karşılaştır'}</summary>
+    <p>${code?'Sorudan çıkarılan koşullar':'Hesaplanan'}</p><pre>${esc(x.beklenen)}</pre><p>${code?'Kod çalıştırılmadan yapılan karşılaştırma':'Yanıttan okunan'}</p><pre>${esc(x.okunan??(code?x.gerekce:'Ayrıştırılamadı'))}</pre></details>`:''
   const changes=k==='json'&&x.degisiklikler?.length?
    `<details class="q-source" ${x.durum==='gecti'?'':'open'}><summary>Girdiden çıkarılan düzeltmeler</summary><ul>${x.degisiklikler.map(item=>'<li>'+esc(item)+'</li>').join('')}</ul></details>`:''
   return `<div class="q-rating"><div><b>${esc(checks[k][0])}</b>${(k==='sayi_eki'&&suffixDetails(x))||textDetails(k,x,row.r)||'<p>'+esc(x.gerekce)+'</p>'}${comparison}${changes}</div><span class="screen-tag ${x.durum}">${esc(states[x.durum])}</span></div>`
@@ -485,9 +550,35 @@ async function screenRow(b){
  const skipped=m.eleme.checks.filter(k=>!Object.hasOwn(report.kontroller,k)).map(k=>checks[k][0])
  dialog('Ön eleme · Kayıt #'+fmt(row.r),'select',
   `<div class="q-report"><div class="q-total"><b>${esc(states[report.durum])}</b>Model kullanılmadı</div>${details}</div>`+
+  (['ayir','incele'].includes(report.durum)?'<div class="line wrap">'+
+    btn('reviewModel','Yerel modele danış','ai','tinted','data-r="'+row.r+'"')+
+    (report.kapatma?btn('previewClose','Kapatmayı önizle','edit','','data-r="'+row.r+'"'):'')+'</div>'+
+    help('Danışınca kayıt, bulgular ve varsa kapsam içindeki karşılaştırmalar '+esc(config.url)+' adresine gönderilir. Öneri kaydı değiştirmez.'):'')+
   (skipped.length?help('Uygulanmayan kontroller · '+esc(skipped.join(', '))):'')+
   `<details class="q-source" open><summary>Kaydı göster</summary><pre>${esc(row.body.length<60000?j(JSON.parse(row.body)):row.body.slice(0,60000)+'…')}</pre></details>`,
   btn('screen','Özet rapor','chart')+btn('edit','Kaydı aç','edit','primary','data-r="'+row.r+'"'),true)
+}
+async function saveReview(){
+ const r=await job('review_export',{reportId:m.eleme.id})
+ result(note('<b>'+fmt(r.count)+' kayıtlık inceleme paketi hazır.</b><br>'+esc(r.path))+download(r.file))
+}
+async function reviewModel(b){
+ const x=await job('review_model',{reportId:m.eleme.id,r:+b.dataset.r,model:modelInfo()})
+ const g=x.gorus, labels={koru:'Koru',duzelt:'Düzelt',cikar:'Çıkar',incele:'İncele'}
+ result(note('<b>Yerel model önerisi · '+esc(labels[g.karar])+'</b><p>'+esc(g.gerekce)+'</p>'+
+   (g.oneri?'<pre>'+esc(g.oneri)+'</pre>':'')+(x.eksik_baglam?'Tüm eşleşmeler modele iletilemedi. ':'')+
+   'Kayıt ve puanlar değişmedi.'))
+}
+async function previewClose(b){
+ const r=+b.dataset.r
+ const x=await job('review_close',{reportId:m.eleme.id,r,preview:true})
+ dialog('Kapatma önerisi · #'+fmt(r),'edit',help('Solda mevcut kayıt, sağda öneri var. Uygulama yalnızca bu çalışma kaydını değiştirir. Son tarama geçersiz olur.')+
+  pair(j(x.before),j(x.after)),btn('screenRow','Geri','left','','data-r="'+r+'"')+
+  btn('applyClose','Onayla ve uygula','edit','primary','data-r="'+r+'" data-token="'+esc(x.token)+'"'),true)
+}
+async function applyClose(b){
+ await job('review_close',{reportId:m.eleme.id,r:+b.dataset.r,confirm:true,token:b.dataset.token})
+ close();await load(m.id);toast('Tek işaret eklendi. Geri alabilirsiniz.')
 }
 async function saveScreen(){
  const r=await job('screen_export',{reportId:m.eleme.id})
@@ -499,13 +590,13 @@ function quality(){
  const best=reportKeys.at(-1)||paths().find(isScore)||'puan'
  const scoreInput=two(field('Puan alanı',best),input('threshold','En düşük puan',85,'','type="number" min="0" max="100"'))
  dialog('Kalite kontrolü','quality',
-  `<div class="line">${btn('screen','Ön eleme','select','tinted')}${help('Araç çağrısıyla sınama · Model gerekmez')}</div>`+
+  `<div class="line">${btn('screen','Ön eleme','select','tinted')}${help('Yerel denetimler · Model gerekmez')}</div>`+
   `<div class="line"><h3>7 ölçüt · 100 puan</h3><span class="grow"></span>${btn('exampleReport','Örnek rapor','chart','tinted')}</div>`+
-  limits()+help('Yerel model her ölçüt için puan ve gerekçe verir. Kritik hatada kayıt silinmeden elenir. Örnek raporu model bağlamadan inceleyebilirsiniz.')+
+  limits()+help('Yerel model her ölçüt için puan ve gerekçe verir. Kural uyarıları puanı değiştirmez. Modelin bildirdiği kritik hata ayrı işaretlenir. Örnek raporu model bağlamadan inceleyebilirsiniz.')+
   '<div class="q-section"><h3>Puanla filtrele</h3>'+scoreInput+
   select('criterion','Ölçüt',[['','Toplam puan'],...rubric.map(x=>[x.key,x.label+' · '+x.maximum+' puan'])])+
-  two(btn('threshold','Eşiği geçenleri filtrele','filter'),btn('rejected','Elenenleri göster','warn'))+'</div>'+
-  '<div class="q-section"><h3>Dosya denetimleri</h3>'+note(`<strong>${fmt(m.issues)} ham biçim uyarısı</strong> · ${fmt(m.broken)} bozuk JSON satırı<br>Parantez ve tırnak taraması kod içeren metinlerde yanılabilir.`)+
+  two(btn('threshold','Eşiği geçenleri filtrele','filter'),btn('rejected','Modelin işaretledikleri','warn'))+'</div>'+
+  '<div class="q-section"><h3>Dosya denetimleri</h3>'+note(`<strong>${fmt(m.issues)} dosya uyarısı</strong> · Bunların ${fmt(m.broken)} tanesi bozuk JSON satırı.<br>${m.context_checked?'Ön eleme raporunda bağlama göre geçerli bulunan kayıtları Biçim istisnaları altında görebilirsiniz.':'Bu eski kopyanın uyarılarını güncellemek için Metin biçimi ile tüm kayıtları tarayın.'}`)+
   two(btn('issues','Sorunları göster','warn'),btn('broken','Bozuk JSON','json'))+
   two(field('Eksik değer aranacak alan',paths().includes('messages[].content')?'messages[].content':m.columns[0]||'','blankField'),`<div style="align-self:end">${btn('blank','Boşları bul','search')}</div>`)+'</div>',
   btn('aiFill','Boşları doldurt','ai','ai')+btn('score','Yapay zekâ ile puanla','ai','primary'),true)
@@ -540,10 +631,11 @@ function reportView(rep){
  if(!rep||typeof rep!=='object'||!rep.kriterler||!Array.isArray(rep.kritik_hatalar))throw Error('Bu kayıtta geçerli bir puan raporu yok.')
  const bad=rep.elendi===true
  return `<div class="q-report">
- <div class="q-total ${bad?'q-rejected':''}"><div><b>${bad?'Kritik hata · Elendi':'Kalite puanı'}</b>
+ <div class="q-total ${bad?'q-rejected':''}"><div><b>${bad?'Model kritik hata bildirdi':'Kalite puanı'}</b>
  <small>${bad?'Ölçütlerin toplamı '+esc(rep.ham_toplam)+' puan. Kritik hata nedeniyle nihai puan sıfır.':'7 ölçütün toplamı'}</small></div>
  <strong>${esc(rep.toplam)}<small> / 100</small></strong></div>
  ${rep.kritik_hatalar.map(t=>`<div class="q-alert">${ic('warn',16)}${esc(t)}</div>`).join('')}
+ ${(Array.isArray(rep.inceleme_uyarilari)?rep.inceleme_uyarilari:[]).map(t=>note('Puana etkisiz uyarı · '+esc(t))).join('')}
  ${rubric.map(({key,label,maximum})=>{
   const item=rep.kriterler[key]
   if(!item||!Number.isInteger(item.puan)||item.puan<0||item.puan>maximum||typeof item.gerekce!=='string')throw Error('Eksik veya geçersiz ölçüt bilgisi.')
@@ -588,7 +680,7 @@ function scoreFields(){
  $('#scoreFields').textContent='Ayrıntılar '+key+'_detay alanına yazılır. '+(keys(m).includes(key)||keys(m).includes(key+'_detay')?'Aynı adlı puan ve rapor güncellenir. ':'')+'Alan seçmezseniz önceki puanlar hariç tüm kayıt değerlendirilir.'
 }
 function scoreStats(r){
- return fmt(r.scored)+' kayıt değerlendirildi · '+fmt(r.rejected)+' elendi · '+fmt(r.broken)+' bozuk JSON · '+fmt(r.missing)+' kayıtta alan eksik'
+ return fmt(r.scored)+' kayıt değerlendirildi · '+fmt(r.rejected)+' kritik model uyarısı · '+fmt(r.broken)+' bozuk JSON · '+fmt(r.missing)+' kayıtta alan veya yanıt eksik'
 }
 
 const pair=(a,b)=>`<div class="pair"><pre>${esc(a)}</pre><pre>${esc(b)}</pre></div>`
@@ -691,7 +783,7 @@ function guide(){
   '<h3>2 · Kayıtları keşfedin</h3>'+help('Ctrl + K ile arayın. Filtrele ile koşulları birleştirin. Bir hücreye tıklayarak kaydı, sütun adına tıklayarak alan işlemlerini açın. Alan yönetiminden değer sıklıklarını sayın veya sıralı ad verin.')+
   '<h3>3 · Kapsamı belirleyin</h3>'+help('Tablonun üstündeki kutu görünen sayfayı seçer. İki kayıt seçip Karşılaştır ile farklarını görün. Büyük bir grubu değiştirmek için filtre kullanın. Kapsam menüsünde seçili kayıtlar, filtre veya tüm dosya arasında seçim yapın.')+
   '<h3>4 · Düzenleyin ve kontrol edin</h3>'+help('Önizle ile değişecek kayıtları görün. Uygulanan son veri değişikliği geri alınabilir. Düzenlemeden sonra seçim ve filtre temizlenir. Kalite kontrolünden toplam puanı veya bir ölçütü filtreleyin. Tabloda Puan ve gerekçe ile yedi ölçütün ayrıntılarını açın.')+
-  '<h3>5 · Ön eleme yapın</h3>'+help('Ön eleme ekranında kapsamı ve araçları seçin. Taramada model kullanılmaz. Özette bir gruba tıklayın, ardından tablodaki durum düğmesiyle gerekçeleri okuyun. Raporu kaydet ile JSONL çıktısını veri düzenlemeden önce saklayın.')+
+  '<h3>5 · Ön eleme yapın</h3>'+help('Ön eleme ekranında kapsamı ve araçları seçin. Taramada model kullanılmaz. Ortak metinler ve yanıtlar bölümünde eşleşen kayıt sayısına tıklayın. Durum düğmesinden metin parçalarını ve karşılaştırmayı açın. Raporu kaydet ile JSONL çıktısını veri düzenlemeden önce saklayın.')+
   '<h3>6 · Yerel modelle çalışın</h3>'+help('Önce model sunucunuzu açın ve Ayarlar üzerinden bağlantıyı sınayın. Yapay zekâya sor ile seçtiğiniz alanları çevirin, puanlayın veya eksikleri tamamlayın. Araçlar yalnızca okur. Büyük işlemlerden önce küçük bir seçim üzerinde deneyin.')+
   '<h3>7 · Dışa aktarın</h3>'+help('Örnek yerleştir ile şemayı başlatın. {{text}} metin alanını, {{messages[0].content}} ilk mesajı, {{@n}} sıra numarasını ekler. Önizlemeyi kontrol edin. Dosya yerel çıktı klasörüne yazılır.')+
   note('Orijinal dosyalar korunur. Düzenlemeler Doku’nun çalışma kopyasında kalır. Yalnızca aktif işlemi iptal edebilirsiniz.'))
@@ -733,6 +825,7 @@ const actions={
  column:b=>column(b.dataset.key),columnFilter:b=>filter({field:b.dataset.path}),columnReplace:b=>replace(b.dataset.path),
  replace:()=>replace(),fields,fieldEdit:b=>fieldEdit(b.dataset.path),number:()=>fieldEdit('id','number'),fill:()=>fieldEdit('','fill'),freq:b=>frequency(b.dataset.path),count,
  screen:screenSummary,screenSetup:screening,runScreen,screenFilter,screenRow,similarRows,saveScreen,
+ saveReview,reviewModel,previewClose,applyClose,
  quality,issues:()=>search([{op:'issues'}]),broken:()=>search([{op:'broken'}]),
  exampleReport,showReport,threshold:()=>qualitySearch(),rejected:()=>qualitySearch(true),
  blank:()=>search([{op:'blank',field:val('blankField')}]),
@@ -809,11 +902,13 @@ async function init(){
  document.documentElement.classList.toggle('dark',saved('dark',false))
  $$('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',ic(el.dataset.icon,el.classList.contains('icon')?18:17)))
  const active=await catalog()
- let id=saved('current',null)
+ const report=/^#rapor=([0-9a-f]{16})$/.exec(location.hash)
+ let id=report?.[1]||saved('current',null)
  if(active){
   try{const r=await job('',{},active);id=r.id||r.meta?.id||id}catch(ex){error(ex)}
  }
  await load(id)
+ if(report && m?.id===report[1] && m.eleme)screenSummary()
 }
 init().catch(error)
 })()

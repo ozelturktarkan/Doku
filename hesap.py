@@ -17,6 +17,17 @@ ISLEM = {'+':operator.add, '-':operator.sub, '−':operator.sub, '*':operator.mu
 BIRIM = [{'m':100,'cm':1,'km':100000}, {'s':1,'min':60,'h':3600}, {'g':1,'kg':1000},
          {'L':1000,'mL':1}, {'cm²':1,'m²':10000}]
 ALFABE = 'abcçdefgğhıijklmnoöprsştuüvyz'
+YUKARI = 'Tam yarım kuruşu yukarı yuvarlayın.'
+KURUS = 'Sonucu en yakın kuruşa yuvarlayın.'
+PARA = ('Bileşik faiz','İndirim ve KDV')
+BIRIMLER = {'Birikim':'hafta', 'Gün farkı':'gün', 'Yaş':'yaşında',
+            'Ortalama hız':'km/sa', 'Musluk':'dakika', **dict.fromkeys(PARA,'TL')}
+DEGER = r'(-?\d{1,40}(?:[.,/]\d{1,40})?)'
+IKILI = {
+    'EBOB ve EKOK':rf'EBOB\s*=\s*{DEGER},\s*EKOK\s*=\s*{DEGER}',
+    'Kelime ve karakter':rf'{DEGER} kelime, boşluklar hariç {DEGER} karakter',
+    'Tarif ölçekleme':rf'{DEGER} g un ve {DEGER} g şeker',
+}
 
 
 def sayı(s):
@@ -99,38 +110,104 @@ def beklenen(q):
         det = a*e-b*d
         return 'Denklem sistemi', f'x = {Fraction(c*e-b*f,det)}, y = {Fraction(a*f-c*d,det)}'
     m = re.fullmatch(rf"\w+ önce {SAYI} km yolu {SAYI} km/sa hızla, ardından {SAYI} km yolu "
-                     rf"{SAYI} km/sa hızla gidiyor\. Tüm yolculuğun ortalama hızı kaç km/sa'dir\?",q)
+                     rf"{SAYI} km/sa hızla gidiyor\. Tüm yolculuğun ortalama hızı kaç km/sa(?:['’]dir| olur)\?",q)
     if m:
         x,v,y,w = map(sayı,m.groups())
+        if min(x,y,v,w)<=0:
+            raise ValueError('Yol ve hız pozitif olmalı.')
         return 'Ortalama hız', (x+y)/(x/v+y/w)
-    m = re.fullmatch(rf'Bir ceketin fiyatı {SAYI} TL\. Ceket %{SAYI} indirimli satılıyor ve indirimli fiyata %{SAYI} KDV ekleniyor\. Son fiyat nedir\?',q)
+    m = re.fullmatch(rf'Bir ceketin fiyatı {SAYI} TL\. Ceket %{SAYI} indirimli satılıyor ve indirimli fiyata %{SAYI} KDV ekleniyor\. Son fiyat nedir\?'
+                     rf'(?: (?:{re.escape(KURUS)}|{re.escape(YUKARI)}))?',q)
     if m:
         price,off,tax = map(sayı,m.groups())
+        if min(price,off,tax)<0 or off>100:
+            raise ValueError('İndirim ya da tutar geçersiz.')
         return 'İndirim ve KDV', price*(100-off)*(100+tax)/10000
     m = re.fullmatch(rf'\w+, tanesi {SAYI} TL olan {SAYI} \w+ ve tanesi {SAYI} TL olan {SAYI} \w+ alıyor\. \w+ ödemeyi {SAYI} TL ile yapıyor\. \w+ ne kadar para üstü alır\?',q)
     if m:
         a,b,c,d,pay = map(sayı,m.groups())
         return 'Para üstü', pay-a*b-c*d
-    m = re.fullmatch(rf"\w+'\w+ {SAYI} TL birikimi var ve her hafta {SAYI} TL ekliyor\. Kaç tam hafta sonra \w+'\w+ en az {SAYI} TL parası olur\?",q)
+    m = re.fullmatch(rf"(?P<ad>\w+)['’]\w+ {SAYI} TL birikimi var ve her hafta {SAYI} TL ekliyor\. Kaç tam hafta sonra (?P=ad)['’]\w+ en az {SAYI} TL parası olur\?",q)
     if m:
-        start,week,goal = map(sayı,m.groups())
-        return 'Birikim', math.ceil((goal-start)/week)
+        start,week,goal = map(sayı,m.groups()[1:])
+        if week<=0:
+            raise ValueError('Haftalık birikim pozitif olmalı.')
+        return 'Birikim', max(0,math.ceil((goal-start)/week))
     m = re.fullmatch(rf'Bir ebeveyn {SAYI} yaşında\. {SAYI} yıl sonra ebeveynin yaşı, çocuğunun o zamanki yaşının {SAYI} katı olacak\. Çocuk şimdi kaç yaşında\?',q)
     if m:
         age,years,ratio = map(sayı,m.groups())
+        if years<0 or ratio<=1 or age+years<ratio*years:
+            raise ValueError('Yaş koşulları uyuşmuyor.')
         return 'Yaş', (age+years)/ratio-years
     m = re.fullmatch(rf'{SAYI} kişilik bir tarifte {SAYI} g un ve {SAYI} g şeker kullanılıyor\. {SAYI} kişi için kaç gram un ve şeker gerekir\?',q)
     if m:
         n,a,b,k = map(sayı,m.groups())
+        if min(n,k)<=0 or min(a,b)<0:
+            raise ValueError('Tarif miktarları geçersiz.')
         return 'Tarif ölçekleme', (a*k/n,b*k/n)
-    m = re.fullmatch(rf'Yıllık %{SAYI} bileşik faiz veren bir hesaba {SAYI} TL yatırıyorsunuz\. (\d{{1,2}}) yıl sonra hesapta ne kadar para olur\? Kuruşa yuvarlayın\.',q)
+    m = re.fullmatch(rf'Yıllık %{SAYI} bileşik faiz veren bir hesaba {SAYI} TL yatırıyorsunuz\. (\d{{1,2}}) yıl sonra hesapta ne kadar para olur\? Kuruşa yuvarlayın\.'
+                     rf'(?: {re.escape(YUKARI)})?',q)
     if m:
+        if min(sayı(m[1]),sayı(m[2]))<0:
+            raise ValueError('Negatif oran veya tutar.')
         amount = sayı(m[2])*(1+sayı(m[1])/100)**int(m[3])
         return 'Bileşik faiz', amount
     m = re.fullmatch(rf'Bir musluk bir depoyu {SAYI} saatte, başka bir musluk aynı depoyu {SAYI} saatte dolduruyor\. İki musluk birlikte açılırsa depo kaç dakikada dolar\?',q)
     if m:
         a,b = map(sayı,m.groups())
+        if min(a,b)<=0:
+            raise ValueError('Dolum süreleri pozitif olmalı.')
         return 'Musluk', 60*a*b/(a+b)
+
+
+def sonuç_metni(label, expected):
+    if label=='EBOB ve EKOK':
+        return f'EBOB = {expected[0]}, EKOK = {expected[1]}'
+    if label=='Kelime ve karakter':
+        return f'{expected[0]} kelime, boşluklar hariç {expected[1]} karakter'
+    if label=='Tarif ölçekleme':
+        return f'{expected[0]} g un ve {expected[1]} g şeker'
+    if label in PARA and (expected*100).denominator==1:
+        whole,cents = divmod(int(expected*100),100)
+        return f'{whole},{cents:02d} TL'
+    return f'{expected} {BIRIMLER[label]}'
+
+
+def sonuç_kontrolü(q,label,expected,answer):
+    """Eşitliğe karar vermeden önce yalnızca soruya ait biçim ve birimleri oku."""
+    choices = [expected]
+    rounding = ''
+    if label in PARA:
+        # Tutarlar pozitiftir. Ara işlemlerde kuruşa yuvarlama yapma.
+        up = Fraction(math.floor(expected*100+Fraction(1,2)),100)
+        choices = [up]
+        if not q.endswith(YUKARI):
+            choices.append(round(expected,2))
+        if label=='İndirim ve KDV' and not q.endswith((YUKARI,KURUS)):
+            choices.insert(0,expected)
+        choices = list(dict.fromkeys(choices))
+        if q.endswith(YUKARI) and (expected*100).denominator==2:
+            rounding = ' Tam yarım kuruş yukarı yuvarlandı.'
+    ref = ' veya '.join(sonuç_metni(label,v) for v in choices)
+    info = dict(sablon=label,cozuldu=True,beklenen=ref[:600])
+    if len(answer)>512:
+        return 'incele',f'{label} · Nihai yanıt sayı okuma sınırını aşıyor.',info
+    answer = ' '.join(answer.split()).replace('−','-').removesuffix('.')
+    if label in IKILI:
+        # Etiketsiz eski cevaplarda iki değer arasında virgül ve boşluk aranır.
+        match = re.fullmatch(IKILI[label],answer) or re.fullmatch(rf'{DEGER}, {DEGER}',answer)
+    else:
+        match = re.fullmatch(rf'{DEGER}(?: {re.escape(BIRIMLER[label])})?',answer)
+    if not match:
+        return 'incele',f'{label} · Sonucun birimi, etiketi veya biçimi doğrulanamadı.',info
+    info['okunan'] = answer[:600]
+    values = tuple(map(sayı,match.groups()))
+    given = values if label in IKILI else values[0]
+    if given in choices:
+        return 'gecti',f'{label} doğrulandı · {sonuç_metni(label,given)}.{rounding}',info
+    if label in PARA and not q.endswith(YUKARI) and abs(expected-given)==Fraction(1,200):
+        return 'incele',f'{label} · Yarım kuruşun yuvarlama yönünü kontrol edin.',info
+    return 'ayir',f'{label} · Beklenen {ref[:180]}, verilen {answer[:150]}.{rounding}',info
 
 
 def yarış(q, answer):
@@ -177,6 +254,10 @@ def check(q, a):
         if not ref:
             return None
         label, expected = ref
+        if label in BIRIMLER or label in IKILI:
+            if a.count('**Cevap:**')>1:
+                return 'incele',f'{label} · Birden fazla nihai yanıt var.'
+            return sonuç_kontrolü(q,label,expected,answer)
         if isinstance(expected, str):
             if expected != answer:
                 return 'incele',f'{label} için beklenen yazım “{expected[:160]}”, bulunan “{answer[:160]}”.'
@@ -186,20 +267,10 @@ def check(q, a):
                 if not answer.endswith(' '+unit):
                     return 'incele',f'Hedef birim {unit} doğrulanamadı.'
                 answer = answer[:-len(unit)].strip()
-            if isinstance(expected, tuple):
-                given = tuple(sayı(s) for s in answer.split(', ')) if len(answer)<120 else ()
-                expected = tuple(map(Fraction,expected))
-            elif re.fullmatch(r'-?\d{1,40}([.,/]\d{1,40})?\.?',answer):
+            if re.fullmatch(r'-?\d{1,40}([.,/]\d{1,40})?\.?',answer):
                 given = sayı(answer.removesuffix('.'))
             else:
                 return 'incele',f'{label} için beklenen sonuç {expected}. Nihai sayı ayrı okunamadı.'
-            if label in ('Bileşik faiz','İndirim ve KDV'):
-                rounded = {round(expected,2), Fraction(math.floor(expected*100+Fraction(1,2)),100)}
-                if given in rounded or (given == expected and label == 'İndirim ve KDV'):
-                    return 'gecti',f'{label} doğrulandı · {answer} TL'
-                if abs(expected-given) == Fraction(1,200):
-                    return 'incele',f'{label} · Sonuç {float(expected):.3f} TL, yanıt {answer} TL. Yarım kuruşun yuvarlama yönünü kontrol edin.'
-                expected = round(expected,2)
             if given != expected:
                 return 'ayir',f'{label} için beklenen sonuç {göster(expected)}, verilen {answer[:120]}.'
             if label == 'Kesirli işlem' and str(expected) != answer:

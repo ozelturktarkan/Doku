@@ -1,7 +1,7 @@
 """Bağlama dayalı yanıtlarda kaynak metinde izlenemeyen öğeleri seçer."""
 import re
 from metin import context, finding, lower, mask, verdict
-from baglam_kanit import name_reason, number_reason
+from baglam_kanit import calculation_evidence, name_reason, number_reason
 
 NUMBER=re.compile(r"(?<!\w)(?P<pct>%[ \t]*)?(?P<number>\d+(?:[.,]\d+)*)(?!\d)")
 MONTHS='ocak şubat mart nisan mayıs haziran temmuz ağustos eylül ekim kasım aralık'.split()
@@ -87,6 +87,7 @@ def check(d,q,a):
         add(0,min(len(a),72),'Yanıtsız soru','Yanıtı bulunmayan soru etiketinde açık bir eksik bilgi ifadesi yok.')
 
     source_numbers={}
+    proof=calculation_evidence(answer,mask(question),evidence)
     for value,unit,_,_ in numbers(evidence):
         source_numbers.setdefault(value,set()).add(unit)
     words=set(re.findall(r'\w+',evidence))
@@ -98,7 +99,7 @@ def check(d,q,a):
         if (value,unit) in missing:
             continue
         if value not in source_numbers:
-            why=number_reason(value,unit,i,j,answer,evidence,MONTHS)
+            why=proof.get((i,j)) or number_reason(value,unit,i,j,answer,evidence,MONTHS)
             if why:
                 accept(i,j,why)
                 continue
@@ -139,7 +140,7 @@ def check(d,q,a):
             abbr=''.join(w[0]for w in m[0].split())
             if before.endswith(abbr+' ('):
                 initial='acronym'
-            why=name_reason(m[0],evidence+'\n'+question,initial)
+            why=name_reason(m[0],evidence+'\n'+question,initial,answer[m.end():m.end()+114])
             if why:
                 accept(*m.span(),why)
             else:

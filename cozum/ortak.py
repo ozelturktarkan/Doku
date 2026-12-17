@@ -9,6 +9,9 @@ class Result:
     method: str
     mode: str = 'final'
     steps: tuple = ()
+    # Yalnızca bu soru türünde işlemi ve istenen çıktıyı belirleyen girdiler.
+    # Boşsa işlem tekrarı hakkında karar verme.
+    inputs: tuple = ()
 
 
 def require(condition):

@@ -1,4 +1,4 @@
-"""Doku v3.7 ön elemesi. Bulgular çalışma satırlarından ayrı tutulur."""
+"""Doku ön elemesi. Bulgular çalışma satırlarından ayrı tutulur."""
 import ast
 import json
 import re
@@ -11,47 +11,47 @@ import araclar
 import baglam
 import benzer
 import bicim
+from bicim import pair
 import cozum
+import diyalog
 import hesap
+import inceleme
+import islem_tekrari
 import json_onarim
 import kalite
 import metin
 import odeme
+import ortak_metin
 import sayi_eki
 from islem import safe_filename
-from veri import OUT, TMP, blank, describe, dump, get, parse, put, scope, wrap
+from veri import OUT, TMP, blank, describe, dump, get, parse, put, raw_issue, refresh_issues, scope, wrap
 
-VERSION = '3.7'
+VERSION = '3.14'
 TOOLS = {
     'yapi': ('Kayıt ve yanıt', 'Bozuk satır, boş soru, eksik yanıt ve ileti yapısı'),
     'tekrar': ('Tam tekrar', 'Dosya genelinde ilk eşleşen kaydın numarası'),
     'bicim': ('Metin biçimi', 'Bağlam içinde tırnak, kesme, parantez ve kod bloğu'),
     'sayi_eki': ('Sayı ekleri', 'Okunuşa göre ek, kaynaştırma, kesme ve sıra sayıları'),
     'odeme': ('Ödeme yeterliliği', 'Bilinen ürün tutarı, eksik bilgi, ödeme açığı ve para üstü'),
-    'hesap': ('Sonuç doğrulama', 'Matematik, mantık, algoritma adımları ve Python çıktıları'),
+    'hesap': ('Sonuç doğrulama', 'Birimli ve etiketli hesaplar, çok turlu açıklamalar, mantık, algoritmalar ve Python'),
     'json': ('JSON yanıtı', 'Yalnızca JSON, kod bloğu, değerlerin korunması ve onarım açıklamaları'),
-    'python': ('Python sözdizimi', 'Python kod bloklarını çalıştırmadan ayrıştırma'),
+    'python': ('Python denetimi', 'Sözdizimi ve tanınan işlevlerle örnek testlerin çalıştırılmadan karşılaştırılması'),
     'arac': ('Araç çağrıları', 'Araç adı, parametre şeması ve sonuç eşleşmesi'),
+    'cagri_tekrari': ('Aynı araç girdileri', 'Tarama kapsamında aynı sırada aynı işlev ve parametreleri kullanan kayıtları karşılaştırır'),
     'temizlik': ('Türkçe metin temizliği', 'Bitişik sözcükler, tekrarlar, yarım cümleler ve site kalıntıları'),
     'baglam': ('Bağlam–yanıt uyumu', 'Kaynakta bulunamayan sayı, tarih, birim ve özel adlar'),
     'ad_tekrari': ('Kişi adından bağımsız tekrar', 'Sayısal sorularda yalnızca kişi adı değişen soru ve yanıt grupları'),
+    'islem_tekrari': ('Aynı işlem ve girdiler', 'Adlar, ürünler veya anlatım değişse de aynı verilerle aynı işlemi isteyen sorular'),
     'benzer': ('Benzer kayıt tespiti', 'Yakın metinler, farklı yanıtlar ve korunacak bağlam çiftleri'),
+    **ortak_metin.TOOLS,
     'dil': ('Dil tutarlılığı', 'Türkçe metinde beklenmeyen dil geçişleri ve bozuk karakterler'),
 }
-LABELS = {'gecti':'Geçti','incele':'İncele','ayir':'Ayır','atla':'Uygulanmadı'}
+LABELS = {'gecti':'Geçti','incele':'İncele','ayir':'Öncelikli incele','atla':'Uygulanmadı'}
+MATCH_TOOLS = {'tekrar','cagri_tekrari','benzer','ad_tekrari','islem_tekrari',*ortak_metin.TOOLS}
 QUESTIONS = ('soru','question','prompt','instruction')
 ANSWERS = ('yanıt','yanit','cevap','answer','response','output','completion')
 ONLY_JSON = re.compile(r'\b(?:(?:yalnızca|sadece|only)\s+(?:düzeltilmiş\s+|onarılmış\s+)?json\b|json only\b)',re.I)
 JSON_CONVERSION = re.compile(r"^Bu (?:CSV|YAML)\b[^\n]{0,180}\bJSON\b[^\n]{0,180}\bYalnızca sonucu yaz\b",re.I)
-
-
-def pair(d):
-    msgs = d.get('messages')
-    if isinstance(msgs,list):
-        turns = [m for m in msgs if isinstance(m,dict) and m.get('role') in ('user','assistant')]
-        if len(turns)>=2 and turns[-2]['role']=='user' and turns[-1]['role']=='assistant':
-            return turns[-2].get('content'),turns[-1].get('content')
-    return kalite.pair(d)
 
 
 def structure(d):
@@ -72,6 +72,9 @@ def structure(d):
             return 'incele','Kullanıcı iletisi bulunamadı.'
         if not any(m['role']=='assistant' for m in msgs) or msgs[-1]['role']=='user':
             return 'ayir','Kullanıcının son iletisine yanıt yok.'
+        pairs = diyalog.turns(d)
+        if pairs is not None and (not pairs or d.get('num_turns',len(pairs))!=len(pairs)):
+            return 'incele','Kullanıcı ve asistan sırası veya num_turns değeri tutarsız.'
         return 'gecti','Kullanıcı iletisi ve asistan yanıtı veya çağrısı mevcut.'
     q,a = pair(d)
     if any(k in d for k in QUESTIONS) and blank(q):
@@ -87,10 +90,8 @@ def structure(d):
 def formatting(d,q,a,err):
     if isinstance(a,str) and a.count('```')%2:
         return 'incele','Yanıttaki Markdown kod bloğu kapanmamış olabilir.'
+    err=err or raw_issue(d)
     if err:
-        # Dizge içindeki parantezler programlama ve araç örneklerinde yanıltıcıdır.
-        if any(isinstance(x,str) and ('```' in x or '<tool_call>' in x) for x in (q,a)):
-            return 'atla','Kod veya araç örneği için genel parantez uyarısı kullanılmadı.'
         return bicim.kontrol(d,q,a,err)
     return 'gecti','Parantez veya tırnak uyarısı yok.'
 
@@ -140,7 +141,13 @@ def json_answer(q,a):
     return 'gecti','JSON ayrıştırıldı. Yinelenen anahtar bulunmadı.'
 
 
-def python_answer(a):
+def python_answer(a,q=None):
+    if isinstance(q,str) and 'Python fonksiyonu yazın' in q:
+        # Python denetimi tek başına seçildiğinde de işlevin yapısını karşılaştır.
+        result = cozum.check(q,a)
+        if result:
+            return result
+        return 'incele','Bu Python işlevi için statik doğrulama kalıbı bulunamadı. Kod çalıştırılmadı.'
     if not isinstance(a,str) or '```' not in a:
         return None
     n = 0
@@ -171,13 +178,17 @@ def digest(d):
     return kalite.fingerprint(clean)
 
 
-def inspect(d, err, enabled, duplicate=None,similar=None,name_match=None):
+def inspect(d, err, enabled, duplicate=None,similar=None,name_match=None,overlap=None,operation=None,
+            call_index=None, row=None):
     results = {}
     calls = 0
     if err and err.startswith('JSON ·'):
         # Geçersiz JSON'un içeriği normal bir kayıt gibi sınanamaz.
         return dict(durum='ayir',kontroller={'yapi':dict(durum='ayir',gerekce=err[:400])},cagri=0)
     q,a = pair(d)
+    pairs = diyalog.turns(d)
+    collected = [] if 'cagri_tekrari' in enabled else None
+    tool_result = araclar.check(d,collected) if collected is not None or 'arac' in enabled else None
     order=odeme.purchase(q) if 'odeme' in enabled else None
     prose=metin.check(d,q,a,enabled) if 'temizlik' in enabled or 'dil' in enabled else {}
     for key in enabled:
@@ -190,32 +201,50 @@ def inspect(d, err, enabled, duplicate=None,similar=None,name_match=None):
         elif key == 'sayi_eki':
             result = sayi_eki.check(d,q,a)
         elif key == 'odeme':
-            result=odeme.check(order,a)
+            result=diyalog.per_turn(pairs,diyalog.payment) if pairs else odeme.check(order,a)
         elif key == 'ad_tekrari':
             result=name_match
+        elif key == 'islem_tekrari':
+            result=operation
         elif key == 'hesap':
-            # Ödeme denetimi açıkken aynı alışverişi iki kez sayma.
-            if order:
-                continue
-            result = cozum.check(q,a) or hesap.check(q,a)
-            if result is None and d.get('category') in cozum.TEMPLATES:
-                result = ('incele','Bu soru kalıbı çözülemedi. Sonuç doğrulanmadı.',{'cozuldu':False})
+            required = d.get('category') in cozum.TEMPLATES
+            if pairs is not None:
+                result = diyalog.check(pairs,required,'odeme' in enabled)
+            else:
+                result = None if order else diyalog.single(q,a,required)
         elif key == 'json':
-            result = json_answer(q,a)
+            result = diyalog.per_turn(pairs,json_answer) if pairs else json_answer(q,a)
         elif key == 'python':
-            result = python_answer(a)
+            calc = results.get('hesap',{})
+            if calc.get('yontem')=='statik_ast':
+                # İki araç birlikte seçildiğinde aynı kodu yeniden ayrıştırma.
+                result = calc['durum'],calc['gerekce']
+            else:
+                result = diyalog.per_turn(pairs,lambda t,v:python_answer(v,t)) if pairs else python_answer(a,q)
         elif key == 'arac':
-            result = araclar.check(d)
+            result = tool_result
             if result:
                 calls = result[2]
+        elif key == 'cagri_tekrari':
+            if not collected or call_index is None or tool_result[0]=='ayir' or len(collected)!=tool_result[2]:
+                continue
+            sig = kalite.fingerprint({'calls':collected})
+            ref = call_index.setdefault(sig,row)
+            result = (('incele',f'#{ref} ile araç adları, sırası ve girdileri aynı.',
+                       dict(eslesen=ref,oneri='İki isteği ve araç tanımlarını karşılaştırın. Farklı becerileri koruyun.'))
+                      if ref!=row else ('gecti','Bu çağrı dizisinin kapsamda önceki eşleşmesi yok.'))
         elif key in ('temizlik','dil'):
             result=prose.get(key)
         elif key=='baglam':
-            result=baglam.check(d,q,a)
+            result=diyalog.context(d,pairs) if pairs else baglam.check(d,q,a)
         elif key=='benzer':
             result=similar
+        elif key in ortak_metin.TOOLS:
+            result=overlap.get(key) if overlap else None
         if result:
             results[key] = dict(durum=result[0],gerekce=result[1][:500])
+            if key=='tekrar' and duplicate:
+                results[key].update(eslesen=duplicate,oneri='İki kaydı birlikte değerlendirin.')
             if key!='arac' and len(result)==3:
                 results[key].update(result[2])
     states = {x['durum'] for x in results.values()}
@@ -249,16 +278,33 @@ def scan(c,p,m,progress):
     c.execute('CREATE TABLE IF NOT EXISTS eleme (r INTEGER PRIMARY KEY, state TEXT, flags TEXT, report TEXT)')
     c.execute('DELETE FROM eleme')
     full = stats['scope']=='all'
+    if full and 'bicim' in enabled:
+        refresh_issues(c,m)
     matches={}
+    call_index={}
+    match_rows=0
+    closable=0
     name_matches={}
+    operations={}
+    operation_ids={}
+    seen_operations=set()
     seen_groups=set()
     if 'ad_tekrari' in enabled:
         name_matches=ad_tekrari.build(c.execute('SELECT r,body,err FROM rows ORDER BY r'),pair,progress,m['count'])
         stats['name_groups']=dict(groups=0,members=0,extra=0)
+    if 'islem_tekrari' in enabled:
+        operations=islem_tekrari.build(c.execute('SELECT r,body,err FROM rows ORDER BY r'),pair,progress,m['count'])
+        stats['operation_groups']=dict(groups=0,members=0,extra=0,kinds={})
     if 'odeme' in enabled:
         stats['payments']=dict(acik=0,esit=0,kalan=0,eksik_bilgi=0)
     group_ids={}
-    if any(k in enabled for k in ('temizlik','dil','baglam','benzer')):
+    overlap=None
+    if any(k in enabled for k in ortak_metin.TOOLS):
+        overlap=ortak_metin.build(c.execute('SELECT r,body,err FROM rows ORDER BY r'),
+                                  pair,enabled,progress,m['count'])
+        stats['overlap']={k:dict(members=0,links=0,limited=k in overlap.limited)
+                          for k in overlap.items}
+    if overlap or any(k in enabled for k in ('temizlik','dil','baglam','benzer')):
         stats['text_groups']={}
     if 'benzer' in enabled:
         matches=benzer.build(c.execute('SELECT r,body,err FROM rows ORDER BY r'),pair,progress,m['count'])
@@ -279,7 +325,9 @@ def scan(c,p,m,progress):
                 c.execute('INSERT OR IGNORE INTO ilk VALUES(?,?)',(key,r))
             first = c.execute('SELECT r FROM ilk WHERE hash=?',(key,)).fetchone()[0]
         similar=benzer.check(d,*pair(d),matches.get(r)) if 'benzer' in enabled else None
-        report = inspect(d,err,enabled,first if first!=r else None,similar,name_matches.get(r))
+        related={k:overlap.result(k,r) for k in overlap.items} if overlap else None
+        report = inspect(d,err,enabled,first if first!=r else None,similar,name_matches.get(r),
+                         overlap=related,operation=operations.get(r),call_index=call_index,row=r)
         state = report['durum']
         stats['counts'][state] += 1
         stats['total'] += 1
@@ -294,14 +342,30 @@ def scan(c,p,m,progress):
                 g['members']+=1
                 g['extra']+=int(not check['ilk'])
                 flags.extend(('ad_grubu','adgrup_'+str(check['grup'])))
-            if key=='odeme':
+            if key=='islem_tekrari' and 'grup' in check:
+                g=stats['operation_groups']
+                tag=operation_ids.setdefault(check['islem'],'islemtur_'+str(len(operation_ids)))
+                kind=g['kinds'].setdefault(tag,dict(name=check['islem'],groups=0,members=0,extra=0))
+                for totals in (g,kind):
+                    totals['groups']+=int(check['grup'] not in seen_operations)
+                    totals['members']+=1
+                    totals['extra']+=int(not check['ilk'])
+                seen_operations.add(check['grup'])
+                flags.extend(('islem_grubu','islemgrup_'+str(check['grup']),tag))
+            if key=='odeme' and 'sinif' in check:
                 stats['payments'][check['sinif']]+=1
                 flags.append('odeme_'+check['sinif'])
                 if check['eksik_bilgi']:
                     stats['payments']['eksik_bilgi']+=1
                     flags.append('odeme_eksik_bilgi')
-            if key in ('temizlik','baglam','dil','benzer'):
+            if key in ortak_metin.TOOLS and check.get('adet'):
+                info=stats['overlap'][key]
+                info['members']+=1
+                info['links']+=check['adet']
+                flags.append(key+'_es')
+            if key in ortak_metin.TOOLS or key in ('temizlik','baglam','dil','benzer'):
                 kinds=[item['tur'] for item in check.get('bulgular',[])]
+                kinds.extend(check.get('turler',[]))
                 if key=='baglam' and check.get('istisnalar'):
                     kinds.append('Bağlamda karşılığı bulunanlar')
                 if key=='benzer' and check.get('tur'):
@@ -310,7 +374,7 @@ def scan(c,p,m,progress):
                     tag=group_ids.setdefault((key,kind),'metin'+str(len(group_ids)))
                     group=stats['text_groups'].setdefault(tag,dict(name=kind,tool=key,total=0,flagged=0))
                     group['total']+=1
-                    group['flagged']+=int(check['durum']=='incele')
+                    group['flagged']+=int(kind in check['uyarilar'] if 'uyarilar' in check else check['durum']=='incele')
                     flags.append(tag)
             if key=='bicim' and check.get('istisnalar'):
                 stats['formatting']['exception_records']+=1
@@ -339,6 +403,13 @@ def scan(c,p,m,progress):
                         totals['fields'][tag]['records']+=1
                         flags.append(tag)
                         seen.add(tag)
+            if key=='hesap' and 'turlar' in check:
+                dialogs=stats.setdefault('dialogs',dict(records=0,turns=0,followups=0,flagged=0))
+                dialogs['records']+=1
+                dialogs['turns']+=len(check['turlar'])
+                dialogs['followups']+=sum('dayanak' in t for t in check['turlar'])
+                dialogs['flagged']+=int(check['durum']!='gecti')
+                flags.append('diyalog')
             if key=='hesap' and 'cozuldu' in check:
                 name=check.get('sablon','Çözülemeyen soru')
                 tag=solution_ids.setdefault(name,'sol'+str(len(solution_ids)))
@@ -350,7 +421,14 @@ def scan(c,p,m,progress):
                 flags.append(key)
             if key=='arac' and check['durum']=='atla':
                 flags.append('cagrisiz')
+        match_rows += int(bool(MATCH_TOOLS.intersection(flags)))
         report['satir'] = r
+        report['karar'] = None
+        if 'bicim' in flags:
+            fix = inceleme.closure(d,report)
+            if fix:
+                report['kapatma'] = fix
+                closable += 1
         if 'id' in d:
             report['id'] = d['id']
         c.execute('INSERT INTO eleme VALUES(?,?,?,?)',(r,state,','.join(flags),dump(report)))
@@ -358,6 +436,14 @@ def scan(c,p,m,progress):
             progress(i,n,'Ön eleme yapılıyor')
     if not stats['total']:
         raise ValueError('Kapsamda kayıt bulunamadı.')
+    if full:
+        for info in stats.get('overlap',{}).values():
+            # Tam dosyada aynı ilişkinin iki yönü de sayıldı.
+            info['pairs']=info['links']//2
+    flagged = stats['counts']['incele'] + stats['counts']['ayir']
+    stats['review'] = dict(flagged=flagged,percent=round(100*flagged/stats['total'],3),
+                           matches=match_rows,match_percent=round(100*match_rows/stats['total'],3),
+                           closable=closable)
     stats['seconds'] = round(time.monotonic()-start,2)
     if (get(c,'filter') or {}).get('eleme'):
         c.execute('DELETE FROM hits')
@@ -385,6 +471,21 @@ def use_report(c,p,m,progress):
         where, param, label = 'state=?', key, LABELS[key]
     elif key in TOOLS or key=='cagrisiz':
         label = 'Çağrısız yanıt' if key=='cagrisiz' else TOOLS[key][0]
+        where, param = "instr(','||flags||',',?)>0", ','+key+','
+    elif isinstance(key,str) and key.endswith('_es') and key[:-3] in stats.get('overlap',{}):
+        label = TOOLS[key[:-3]][0]+' · Eşleşen kayıtlar'
+        where, param = "instr(','||flags||',',?)>0", ','+key+','
+    elif key=='diyalog' and stats.get('dialogs'):
+        label='Çok turlu sonuç doğrulama'
+        where, param = "instr(','||flags||',',?)>0", ',diyalog,'
+    elif 'operation_groups' in stats and key=='islem_grubu':
+        label='Aynı işlem ve girdiler · Tüm üyeler'
+        where, param = "instr(','||flags||',',?)>0", ',islem_grubu,'
+    elif 'operation_groups' in stats and re.fullmatch(r'islemgrup_[1-9]\d{0,18}',str(key)):
+        label='İşlem grubu #'+key.split('_')[1]
+        where, param = "instr(','||flags||',',?)>0", ','+key+','
+    elif key in stats.get('operation_groups',{}).get('kinds',{}):
+        label='Aynı işlem ve girdiler · '+stats['operation_groups']['kinds'][key]['name']
         where, param = "instr(','||flags||',',?)>0", ','+key+','
     elif key=='ad_grubu' and 'name_groups' in stats:
         label='Kişi adı değişen tüm grup üyeleri'

@@ -3,6 +3,7 @@ import math
 import re
 
 from hesap import GUN, TARIH, tarih
+from . import asallik
 from .ortak import Result, numbers, require
 
 
@@ -44,27 +45,34 @@ def offset(zone):
 def dates(q):
     m=re.fullmatch(TARIH+' tarihinden '+TARIH+r' tarihine kadar kaç gün vardır \(başlangıç günü hariç, bitiş günü dâhil\)\?',q)
     if m:
-        days=(tarih(*m.groups()[3:])-tarih(*m.groups()[:3])).days
-        return Result('Takvim farkı',f'{days} gün','Gerçek takvimde iki tarih çıkarıldı. Başlangıç sayılmadı.')
+        start,end=tarih(*m.groups()[:3]),tarih(*m.groups()[3:])
+        return Result('Takvim farkı',f'{(end-start).days} gün','Gerçek takvimde iki tarih çıkarıldı. Başlangıç sayılmadı.',
+                      inputs=(start,end))
     m=re.fullmatch(r'Bugün günlerden (\w+)\. (\d+) gün (sonra hangi gün olur|önce hangi gündü)\?',q)
     if m:
         diff=int(m[2])*(1 if m[3].startswith('sonra') else -1)
-        return Result('Haftanın günü',GUN[(GUN.index(m[1])+diff)%7],f'{m[1]} gününden {diff} günlük kayma, 7 gün üzerinden hesaplandı.')
+        return Result('Haftanın günü',GUN[(GUN.index(m[1])+diff)%7],f'{m[1]} gününden {diff} günlük kayma, 7 gün üzerinden hesaplandı.',
+                      inputs=(m[1],diff))
     m=re.fullmatch(r'Başlangıç saati (\d\d):(\d\d) olan bir işlem (\d+) saat (\d+) dakika sürüyor\. İşlem saat kaçta biter\?',q)
     if m:
         hour,minute,h,t=map(int,m.groups())
         require(hour<24 and minute<60)
-        return Result('Bitiş saati',clock((hour+h)*60+minute+t),f'Başlangıca {60*h+t} dakika eklendi.','clock')
+        return Result('Bitiş saati',clock((hour+h)*60+minute+t),f'Başlangıca {60*h+t} dakika eklendi.','clock',
+                      inputs=(hour,minute,h,t))
     zone=r'[\w ]+ \(UTC([+−-]\d{1,2}(?::\d\d)?)\) için saat '
     m=re.fullmatch(zone+r'(\d\d):(\d\d) iken '+zone+r'kaçtır\? Yaz saati uygulamasını dikkate alma\.',q)
     if m:
         delta=offset(m[4])-offset(m[1])
         require(int(m[2])<24 and int(m[3])<60)
         return Result('Saat dilimi',clock(int(m[2])*60+int(m[3])+delta),
-                      f'Sorudaki sabit UTC farklarına göre {delta} dakika kaydırıldı.','clock')
+                      f'Sorudaki sabit UTC farklarına göre {delta} dakika kaydırıldı.','clock',
+                      inputs=(offset(m[1]),int(m[2]),int(m[3]),offset(m[4])))
 
 
 def integer(q):
+    proof=re.fullmatch(r'([0-9]+) sayısının asal olduğunu bölenlerini kontrol ederek göster\.?',q)
+    if proof:
+        return asallik.solve(int(proof[1]))
     m=re.fullmatch(r'(\d+) (asal sayı mıdır\? Gerekçesiyle açıkla\.|sayısını asal çarpanlarına ayır ve kaç pozitif böleni olduğunu bul\.)',q)
     if m:
         n=int(m[1])
@@ -101,7 +109,8 @@ def integer(q):
         x,y=map(int,m.groups())
         ops=(x&y,x|y,x^y)
         return Result('Bit işlemleri',f'AND = {ops[0]}, OR = {ops[1]}, XOR = {ops[2]}',
-                      'İkilik gösterimler ve üç işlemin sonuçları sınandı.','bits',(x,y,*ops))
+                      'İkilik gösterimler ve üç işlemin sonuçları sınandı.','bits',(x,y,*ops),
+                      inputs=tuple(sorted((x,y))))
 
 
 def algorithm(q):

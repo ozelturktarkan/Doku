@@ -152,7 +152,7 @@ def check_math(d):
             return 'dogruluk', f'{x} {op} {y} işleminin sonucu {expected} olmalı. Yanıtta {a.strip().rstrip(".")} verilmiş.'
     speed = re.fullmatch(
         r"\w+ önce ([\d./]{1,18}) km yolu (\d{1,4}) km/sa hızla, ardından ([\d./]{1,18}) km yolu "
-        r"(\d{1,4}) km/sa hızla gidiyor\. Tüm yolculuğun ortalama hızı kaç km/sa'dir\?", q)
+        r"(\d{1,4}) km/sa hızla gidiyor\. Tüm yolculuğun ortalama hızı kaç km/sa(?:['’]dir| olur)\?", q)
     if speed and 'basit ortalaması değildir' in a:
         try:
             x, v, y, w = map(Fraction, speed.groups())
@@ -224,23 +224,22 @@ def scorer(p, request, lookup=None):
         if key in d and not (type(d[key]) in (int,float) or d[key] is None):
             raise ValueError('Hedefte puan dışı veri bulunuyor. Farklı bir puan adı seçin.')
         if empty_answer(d):
-            errors = ['Yanıt boş veya son kullanıcı mesajı yanıtsız.']
-            ratings = {k:dict(puan=0, gerekce=f'Yanıt olmadığı için bu ölçüt değerlendirilemedi. {name} puanı sıfırlandı.')
-                       for k,name,_,_ in CRITERIA}
-        else:
-            content = dump(data)
-            if len(content)>60000:
-                raise ValueError('Model girdisi 60.000 karakteri aşıyor. Daha kısa alanlar seçin.')
-            raw = request([dict(role='system', content=system),dict(role='user', content=content)])
-            ratings, errors = validate(raw)
-            math_error = check_math(d)
-            if math_error:
-                criterion, text = math_error
-                ratings[criterion] = dict(puan=0,gerekce=text)
-                errors.append(text)
-            first = lookup(data) if lookup else None
-            if first is not None and first < r:
-                ratings['ozgunluk'] = dict(puan=0,gerekce=f'Değerlendirilen içerik {first}. kayıtta da var.')
+            # Boş yanıt ön elemede görünür. Modelin yerine puan üretme.
+            return x
+        content = dump(data)
+        if len(content)>60000:
+            raise ValueError('Model girdisi 60.000 karakteri aşıyor. Daha kısa alanlar seçin.')
+        raw = request([dict(role='system', content=system),dict(role='user', content=content)])
+        ratings, errors = validate(raw)
         detail = report(ratings,errors)
+        notes = []
+        math_error = check_math(d)
+        if math_error:
+            notes.append(math_error[1])
+        first = lookup(data) if lookup else None
+        if first is not None and first < r:
+            notes.append(f'Değerlendirilen içerik {first}. kayıtta da var.')
+        if notes:
+            detail['inceleme_uyarilari'] = notes
         return {**d, key:detail['toplam'], key+'_detay':detail}
     return run

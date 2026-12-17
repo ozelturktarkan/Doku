@@ -19,6 +19,7 @@ import islem
 import kalite
 import model
 import on_eleme
+import inceleme
 from veri import (BASE, DB, OUT, TMP, FORMATS, LIMIT, connect, db_path, describe, dump,
                   get, ingest, meta, page)
 
@@ -30,6 +31,7 @@ ACTIVE = None
 JOBS = {}
 OPS = {'filter':islem.search, 'mutate':islem.mutate,'frequency':islem.frequency,
        'screen':on_eleme.scan,'screen_filter':on_eleme.use_report,'screen_export':on_eleme.use_report,
+       'review_export':inceleme.export,'review_model':inceleme.advise,'review_close':inceleme.close_one,
        'export':islem.export,'compare':islem.compare,'ask':model.ask}
 
 
@@ -290,7 +292,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.data(dict(error=str(ex)),400)
 
 
-def screen_file(source, checks=None):
+def screen_file(source, checks=None, review=False):
     """Otomasyon için geçici çalışma kopyasında tarayıcısız ön eleme."""
     source = Path(source).resolve()
     fmt = source.suffix.lower().lstrip('.')
@@ -304,7 +306,10 @@ def screen_file(source, checks=None):
         base = dict(id=uid,rev=m['rev'],job=job)
         summary = work(dict(base,action='screen',checks=checks or list(on_eleme.TOOLS)),silent)
         report = work(dict(base,action='screen_export',reportId=summary['id']),silent)
-        return dict(summary=summary,report=report['path'])
+        result = dict(summary=summary,report=report['path'])
+        if review:
+            result['review'] = work(dict(base,action='review_export',reportId=summary['id']),silent)
+        return result
     finally:
         remove_db(uid)
         (TMP / (job+'.part')).unlink(missing_ok=True)
@@ -316,17 +321,18 @@ def main():
     parser.add_argument('--open',action='store_true')
     parser.add_argument('--stop',action='store_true')
     parser.add_argument('--on-eleme',type=Path,metavar='DOSYA',help='Model kullanmadan JSONL raporu üret ve çık.')
+    parser.add_argument('--inceleme-paketi',action='store_true',help='Uyarılı kayıtları ve karşılaştırmaları ayrı JSONL dosyasına yaz.')
     parser.add_argument('--version',action='version',version='Doku v'+on_eleme.VERSION)
     parser.add_argument('--kontrol',nargs='+',choices=list(on_eleme.TOOLS),help='Ön elemede kullanılacak araçlar.')
     args = parser.parse_args()
     if args.on_eleme:
         try:
-            print(dump(screen_file(args.on_eleme,args.kontrol)))
+            print(dump(screen_file(args.on_eleme,args.kontrol,args.inceleme_paketi)))
         except (ValueError,OSError) as e:
             parser.error(str(e))
         return
-    if args.kontrol:
-        parser.error('--kontrol ile --on-eleme DOSYA kullanın.')
+    if args.kontrol or args.inceleme_paketi:
+        parser.error('Tarama seçenekleri için --on-eleme DOSYA kullanın.')
     url = f'http://127.0.0.1:{args.port}/'
     if args.stop:
         client = http.client.HTTPConnection('127.0.0.1',args.port,timeout=4)

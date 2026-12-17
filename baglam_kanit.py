@@ -33,9 +33,14 @@ def close_spelling(a,b):
     return len(diff)==1 or (len(diff)==2 and diff[1]==diff[0]+1 and a[diff[0]:diff[1]+1]==b[diff[0]:diff[1]+1][::-1])
 
 
-def name_reason(name,source,initial):
+def name_reason(name,source,initial,following=''):
     text=fold(source)
     parts=fold(name).split()
+    # "Biri ... , diğeri ..." kalıbında da kalan adın tamamını kaynakta ara.
+    if (initial is True and parts[0]=='biri' and len(parts)>1
+            and re.match(r"^[^.!?;\n,]{0,100},[ \t]+diğeri\b",following,re.I)
+            and re.search(r'\b'+re.escape(' '.join(parts[1:]))+r'\b',text)):
+        return 'Cümle başındaki “Biri” zamir. Ardındaki ad kaynakta aynen geçiyor.'
     if initial is True and parts[0] in INTRO:
         parts=parts[1:]
     if not parts:return None
@@ -66,6 +71,54 @@ def name_reason(name,source,initial):
             if j>=idx and all(k==idx or (0<=j-idx+k<len(tokens) and tokens[j-idx+k]==p) for k,p in enumerate(parts)):
                 return 'Aynı çok sözcüklü ad içinde tek harf veya harf sırası farkı.'
     return None
+
+
+# Sayıları genel binlik ayracı kurallarına sokmadan, doğrudan işlemdeki
+# yazım üzerinden karşılaştır. İstisna yalnızca doğrulanan konumlara aittir.
+FACTOR=r'[0-9]{1,8}(?:[.,][0-9]{1,2})?'
+PRODUCT=re.compile(
+    rf'^\s*({FACTOR})[ \t]*[×*][ \t]*({FACTOR})[ \t]*=[ \t]*'
+    r'([0-9]{1,16}(?:[.,][0-9]{1,4})?)(?=[ \t]*(?:\.(?:\s|$)|$))')
+RATE=re.compile(r'(?<![\d+\-−])%[ \t]*([0-9]{1,3})(?!\w|[.,][0-9])')
+AMOUNT=r'([0-9]{1,9})[ \t]+birim(?:e|den|dir|lik)?\b'
+EXAMPLE=re.compile(
+    rf'\b(?:örneğin|örnek olarak),?[ \t]+{AMOUNT}(?:[ \t]+(?:varsa|için|üzerinden))?,?'
+    rf'[ \t]+(?:bu[ \t]+)?(?:pay|tutar)[ \t]+{AMOUNT}'
+    rf'(?:\.[ \t]+(?:(?:para|tutar|miktar)[ \t]+)?{AMOUNT}'
+    rf'(?:[ \t]+(?:düşerse|çıkarsa|olursa))?,?[ \t]+aynı (?:oran|pay)[ \t]+{AMOUNT})?',
+    re.I)
+
+
+def calculation_evidence(answer,question,source):
+    """Yalnızca açık çarpım ve kaynakta oranı verilen örneklerin kanıtı."""
+    proof={}
+    m=PRODUCT.match(answer)
+    if m:
+        x,y,z=(Decimal(v.replace(',','.')) for v in m.groups())
+        def given(raw,text):
+            number=re.escape(raw.replace(',','.')).replace(r'\.',r'[.,]')
+            return re.search(r'(?<![\w.,%+\-−])'+number+r'(?!\w|[.,]\d)',text)
+        if (x*y==z and given(m[1],question) and given(m[2],question)
+                and given(m[1],source)):
+            why=f'Sorudaki çarpanlarla işlem doğrulandı. {m[1]} × {m[2]} = {m[3]}'
+            proof.update((m.span(k),why) for k in (1,2,3))
+    if '%' not in answer or 'birim' not in answer:
+        return proof
+    rates={int(r[1]) for r in RATE.finditer(answer)}
+    if len(rates)!=1:
+        return proof
+    rate=rates.pop()
+    if not 0<rate<=100 or not any(int(r[1])==rate for r in RATE.finditer(source)):
+        return proof
+    for m in EXAMPLE.finditer(answer):
+        if not RATE.search(answer,max(0,m.start()-120),m.start()):
+            continue
+        pairs=(1,3) if m[3] else (1,)
+        if all(int(m[k])>0 and int(m[k])*rate==100*int(m[k+1]) for k in pairs):
+            for k in pairs:
+                why=f'Örnekte {m[k]} birimin kaynakta belirtilen %{rate} payı {m[k+1]} birim.'
+                proof[m.span(k)]=proof[m.span(k+1)]=why
+    return proof
 
 
 ONES='sıfır bir iki üç dört beş altı yedi sekiz dokuz'.split()

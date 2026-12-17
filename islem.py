@@ -10,7 +10,7 @@ import uuid
 import kalite
 from veri import (OUT, TMP, MISSING, blank, connect, describe, dump, encode, escape, finish_meta,
                   get, leaves, meta, parse, pick, put, refs, scope, string, tokens, track,
-                  unpack, wrap, LIMIT)
+                  refresh_issues, unpack, wrap, LIMIT)
 
 
 def pattern(p):
@@ -236,6 +236,7 @@ def mutate(c, p, m, progress):
         c.execute("DELETE FROM info WHERE k='last'")
         old = last['before']
         old['rev'] = m['rev']
+        refresh_issues(c,old)
         finish_meta(c, old)
         return dict(meta=describe(c), changed=last['changed'])
     if op == 'add':

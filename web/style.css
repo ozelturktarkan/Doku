@@ -16,7 +16,7 @@ button.ai:hover{background:var(--tint)}
 .ghost,.sidefoot button,nav button,#files button,.cap button,header .icon,footer button,.group button,.cellbtn,.x{box-shadow:none;border-color:transparent;background:transparent}
 .ghost:hover,.cap button:hover,header .icon:hover,footer button:hover,.cellbtn:hover,.x:hover{background:var(--panel);border-color:transparent}
 aside{background:var(--panel);width:var(--side);display:flex;flex-direction:column;flex:none;padding:0 15px 17px;border-right:1px solid var(--line);overflow-y:auto}
-.brand{display:flex;gap:10px;align-items:center;font-weight:750;letter-spacing:-1.15px;font-size:25px;margin:20px 10px 26px}
+.brand{display:flex;gap:10px;align-items:center;font-weight:750;letter-spacing:-.42px;font-size:16px;line-height:1.3;margin:20px 2px 22px}
 .open{height:40px;font-size:14px;flex:none}
 .cap{margin:29px 11px 10px;color:var(--faint);font-size:10.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;display:flex;align-items:center;justify-content:space-between}
 .cap.split{border-top:1px solid var(--line);padding:16px 3px 0 11px;margin:21px 0 6px}

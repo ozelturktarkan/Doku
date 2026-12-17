@@ -10,6 +10,8 @@ import on_eleme
 
 
 def degistir(yanit):
+    if 'Denenmesi gereken asal sayılar ' in yanit and yanit.endswith(' asaldır.'):
+        return yanit.removesuffix(' asaldır.')+' asal değildir.'
     if yanit.startswith('Çıktı:\n```'):
         return re.sub(r'^(Çıktı:\n```(?:text)?\n)',r'\g<1>0',yanit,count=1)
     if yanit.startswith(('Evet, çıkarım','Hayır, çıkarım')):

@@ -13,3 +13,5 @@ __pycache__/
 *.upload
 *.zip
 !/Eski Sürümler/Doku-*.zip
+
+!/paket/Turk-veri-isleme-dokusu-*.zip

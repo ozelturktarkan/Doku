@@ -16,20 +16,27 @@ HEADING = {'Bir','İki','Toplam','Soru','Süre','Fiyat','Önce','Sonra','Günde'
 GAPS = re.compile(r'\s+')
 
 
-def signature(d, pair):
-    q, a = pair(d)
-    if not isinstance(q,str) or not isinstance(a,str) or len(q)>4096 or len(a)>8192 or not a.strip():
-        return None
+def standalone(d):
+    """Tek başına karşılaştırılamayan ek bağlam ve araç iletilerini ele."""
     if d.get('tools') or d.get('functions') or d.get('tool_calls') or d.get('function_call'):
-        return None
+        return False
     if any(d.get(k) for k in ('system','history','input','bağlam','baglam','context')):
-        return None
+        return False
     if 'messages' in d:
         msgs=d['messages']
         if not isinstance(msgs,list) or len(msgs)!=2 or any(
                 not isinstance(v,dict) or v.get('role')!=role or set(v)-{'role','content'}
                 for v,role in zip(msgs,('user','assistant'))):
-            return None
+            return False
+    return True
+
+
+def signature(d, pair):
+    q, a = pair(d)
+    if not isinstance(q,str) or not isinstance(a,str) or len(q)>4096 or len(a)>8192 or not a.strip():
+        return None
+    if not standalone(d):
+        return None
     q=unicodedata.normalize('NFC',q.strip())
     m=START.match(q)
     if not m or m[1] in HEADING or context(d,q)[0] is not None:

@@ -49,6 +49,8 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
         msg=req['messages']
         if msg[-1]['role']=='tool':
             reply=dict(role='assistant',content=msg[-1]['content'])
+        elif 'Türkçe eğitim verisi editörüsün' in msg[0]['content']:
+            reply=dict(role='assistant',content=veri.dump(dict(karar='incele',gerekce='Bağlam yetersiz.',oneri='')))
         elif 'tools' in req:
             fn=dict(name='alan_say',arguments='{"alan":"a"}')
             reply=dict(role='assistant',content='',tool_calls=[dict(id='test_1',type='function',function=fn)])
@@ -220,12 +222,12 @@ class Tests(unittest.TestCase):
             first,second = self.row(m), self.row(m,2)
             self.assertEqual(first['puan'],7)
             self.assertEqual(first['puan_model'],93)
-            self.assertEqual(second['puan_model'],88)
-            self.assertIn('1. kayıt',second['puan_model_detay']['kriterler']['ozgunluk']['gerekce'])
+            self.assertEqual(second['puan_model'],93)
+            self.assertIn('1. kayıt',second['puan_model_detay']['inceleme_uyarilari'][0])
             self.assertEqual(self.op(m,**opts)['changed'],0)
             self.assertNotIn('puan_model_detay',fake.call_args.args[1][1]['content'])
         rule = dict(field='puan_model_detay.kriterler.ozgunluk.puan',op='gte',term='5')
-        self.assertEqual(self.op(m,'filter',rules=[rule])['filter']['count'],1)
+        self.assertEqual(self.op(m,'filter',rules=[rule])['filter']['count'],2)
         result = self.op(m,'export',format='jsonl')
         self.assertEqual(json.loads(Path(result['path']).read_text(encoding='utf8').splitlines()[0]),first)
         m = self.op(m,op='undo')['meta']
@@ -240,16 +242,18 @@ class Tests(unittest.TestCase):
         with patch.object(model,'endpoint',side_effect=[dict(content=veri.dump(assessment())),dict(content=veri.dump(bad))]) as fake:
             res = self.op(m,op='ai',task='score')
             self.assertEqual(fake.call_count,2)
-        self.assertEqual((res['rejected'],res['broken'],res['scored']),(3,1,3))
+        self.assertEqual((res['rejected'],res['broken'],res['scored'],res['missing']),(1,1,2,1))
         m = res['meta']
         self.assertEqual(m['broken'],1)
         self.assertNotIn('puan',self.row(m,4))
-        for n in (1,2,3):
-            self.assertEqual(self.row(m,n)['puan'],0)
-            self.assertTrue(self.row(m,n)['puan_detay']['elendi'])
-        self.assertEqual(self.row(m,1)['puan_detay']['kriterler']['dogruluk']['puan'],0)
+        self.assertEqual(self.row(m,1)['puan'],93)
+        self.assertIn('4 olmalı',self.row(m,1)['puan_detay']['inceleme_uyarilari'][0])
+        self.assertNotIn('puan',self.row(m,2))
+        self.assertEqual(self.row(m,3)['puan'],0)
+        self.assertTrue(self.row(m,3)['puan_detay']['elendi'])
+        self.assertEqual(self.row(m,1)['puan_detay']['kriterler']['dogruluk']['puan'],23)
         self.assertEqual(self.row(m,3)['puan_detay']['ham_toplam'],93)
-        self.assertEqual(self.op(m,'filter',rules=[dict(op='eq',field='puan_detay.elendi',term='true')])['filter']['count'],3)
+        self.assertEqual(self.op(m,'filter',rules=[dict(op='eq',field='puan_detay.elendi',term='true')])['filter']['count'],1)
 
     def test_quality_scope_and_atomicity(self):
         m = self.add('{"soru":"A","yanıt":"B","gizli":"C"}\n{"soru":"A","yanıt":"B"}\n{"metin":"farklı"}')
@@ -260,10 +264,10 @@ class Tests(unittest.TestCase):
         self.assertNotIn('notum',self.row(m,1))
         with patch.object(model,'endpoint',return_value=dict(content=veri.dump(assessment()))) as fake:
             preview = self.op(m,**opts,scope='selected',ids=[2,3],preview=True)
-            self.assertEqual(preview['examples'][0]['report']['toplam'],88)
+            self.assertEqual(preview['examples'][0]['report']['toplam'],93)
             res = self.op(m,**opts,scope='selected',ids=[2,3])
             self.assertEqual((res['scored'],res['missing']),(1,1))
-            self.assertEqual(self.row(m,2)['notum'],88)
+            self.assertEqual(self.row(m,2)['notum'],93)
             self.assertEqual(json.loads(fake.call_args.args[1][1]['content']),dict(soru='A',yanıt='B'))
         self.assertNotIn('notum',self.row(m,1))
 
@@ -274,7 +278,7 @@ class Tests(unittest.TestCase):
         with patch.object(model,'endpoint',return_value=dict(content=veri.dump(assessment()))) as fake:
             preview = self.op(m,**opts,preview=True)
             self.assertEqual(preview['examples'][0]['r'],3)
-            self.assertEqual(preview['examples'][0]['report']['toplam'],88)
+            self.assertEqual(preview['examples'][0]['report']['toplam'],93)
             self.assertEqual(fake.call_count,1)
             skipped = self.op(m,**opts,fields=['not_present'],preview=True)
             self.assertEqual((skipped['missing'],skipped['changed']),(2,0))
@@ -521,6 +525,119 @@ class Tests(unittest.TestCase):
         self.assertEqual(report['durum'],'incele')
         self.assertEqual(doku.on_eleme.inspect({'soru':'Yıl?','yanıt':'2026'},None,['baglam'])['durum'],'atla')
 
+    def test_passage_offset_and_boundaries(self):
+        import ortak_metin
+        for width in (20,25):
+            seq=tuple('sözcük'+str(i) for i in range(width))
+            for offset in range(14):
+                p=ortak_metin.Passages(width)
+                self.assertEqual(p.add(1,('baş',)*offset+seq+('son',)),{})
+                self.assertEqual(p.add(2,('fark',)+seq),{1:(width,1,offset)})
+                self.assertFalse(p.add(3,('yeni',)+seq[1:]))
+        p=ortak_metin.Passages(25)
+        self.assertFalse(p.add(1,seq+seq))
+        self.assertEqual(p.add(2,seq+seq),{1:(50,0,0)})
+
+    def test_shared_sources(self):
+        passage=' '.join('kelime'+str(i) for i in range(30))
+        records=[
+            dict(soru='Tarif nedir?',yanıt='Bilinmiyor',context='Ön bilgi. '+passage),
+            dict(messages=[dict(role='user',content='Bağlam:\n'+passage+' başka bilgi\nSoru: Burası neresi?'),
+                           dict(role='assistant',content='Burası Ankara.')]),
+            dict(text=passage.upper().replace(' ','\n')),
+            dict(text='Kısa bir örnek.'),
+        ]
+        # Türkçe büyük İ ile ASCII I birbirinden ayrılır.
+        records[2]['text']=records[2]['text'].replace('I','İ')
+        m=self.add('\n'.join(veri.dump(x) for x in records))
+        s=self.op(m,'screen',checks=['paragraf'])
+        self.assertEqual(s['overlap']['paragraf']['pairs'],3)
+        self.assertEqual(s['counts'],dict(ayir=0,incele=0,gecti=3,atla=1))
+        self.assertEqual(self.op(m,'screen_filter',key='paragraf_es',reportId=s['id'])['filter']['count'],3)
+        export=self.op(m,'screen_export',reportId=s['id'])
+        row=json.loads(Path(export['path']).read_text().splitlines()[0])
+        hits=row['kontroller']['paragraf']['eslesmeler']
+        self.assertEqual([(x['eslesen'],x['kelime']) for x in hits],[(2,30),(3,30)])
+        partial=self.op(m,'screen',scope='selected',ids=[2],checks=['paragraf'])
+        self.assertEqual(partial['overlap']['paragraf']['links'],2)
+        self.assertNotIn('pairs',partial['overlap']['paragraf'])
+        self.assertEqual(self.row(m),records[0])
+
+    def test_answers_independent_of_prompt(self):
+        answer='Her sabah bahçede duran küçük çam ağacını dikkatle kontrol ederim.'
+        docs=[dict(soru='Ne yaparsın?',yanıt=answer),
+              dict(question='Bana bir anı anlatabilir misiniz?',answer=answer.replace('sabah','sabah,').replace('ederim.','ederim!')),
+              dict(soru='3+4',yanıt='7'),dict(soru='2+5',yanıt='7'),
+              dict(soru='Çıktı?',yanıt='{"metin": "'+answer+'"}'),
+              dict(soru='Başka örnek',yanıt='Her sabah bahçede duran küçük çam ağacını dikkatle kontrol ediyorum.')]
+        m=self.add('\n'.join(map(veri.dump,docs)))
+        for tools in (['yanit_benzer'],['paragraf','yanit_benzer','celiski']):
+            s=self.op(m,'screen',checks=tools)
+            self.assertEqual(s['overlap']['yanit_benzer']['pairs'],3)
+            tags={g['name']:k for k,g in s['text_groups'].items()}
+            f=self.op(m,'screen_filter',reportId=s['id'],key=tags['Aynı yanıt'])
+            self.assertEqual(f['filter']['count'],2)
+            info=doku.api(dict(cmd='row',id=m['id'],r=2,reportId=s['id']))['eleme']
+            self.assertEqual(info['kontroller']['yanit_benzer']['eslesen'],1)
+            self.assertEqual(info['durum'],'incele')
+        self.assertEqual(self.row(m,2),docs[1])
+
+    def test_short_reply_and_variable_numbers(self):
+        docs=[dict(soru='Ülke?',yanıt='Amerika Birleşik Devletleri'),
+              dict(soru='Bir örnek yaz.',yanıt='Örneğin Amerika Birleşik Devletleri bu listede bulunur.'),
+              dict(soru='İlk yıldız',yanıt='Birinci yıldızın Dünya ile arasındaki mesafe yaklaşık 150 ışık yılıdır.'),
+              dict(soru='İkinci yıldız',yanıt='İkinci yıldızın Dünya ile arasındaki mesafe yaklaşık 170 ışık yılıdır.')]
+        m=self.add('\n'.join(map(veri.dump,docs)))
+        s=self.op(m,'screen',checks=['yanit_benzer','celiski'])
+        self.assertEqual(s['overlap']['yanit_benzer']['pairs'],2)
+        self.assertEqual(s['overlap']['celiski']['pairs'],0)
+        self.assertEqual(s['counts']['incele'],0)
+        self.assertIn('Kısa yanıt diğerinde geçiyor',[v['name'] for v in s['text_groups'].values()])
+
+    def test_passage_report_caps(self):
+        import ortak_metin
+        text=' '.join('sözcük'+str(i) for i in range(25))
+        m=self.add('\n'.join(veri.dump(dict(text=text)) for _ in range(5)))
+        with patch.object(ortak_metin,'LIMIT',2),patch.object(ortak_metin,'BUCKET',3):
+            s=self.op(m,'screen',checks=['paragraf'])
+        self.assertTrue(s['overlap']['paragraf']['limited'])
+        doc=doku.api(dict(cmd='row',id=m['id'],r=1,reportId=s['id']))['eleme']
+        item=doc['kontroller']['paragraf']
+        self.assertEqual(item['adet'],4)
+        self.assertEqual(len(item['eslesmeler']),2)
+
+    def test_contradiction_rules(self):
+        import celiski
+        for a,b in [('Evet.', 'Hayır.'), ('Süre 10 gün.', 'Süre 15 gün.'),
+                    ('Yol açık.', 'Yol kapalı.'), ('Kum suyu geçirir.', 'Kum suyu geçirmez.'),
+                    ('Bu ürün güvenlidir.', 'Bu ürün güvenli değildir.'),
+                    ('Giriş var.', 'Giriş yok.')]:
+            self.assertTrue(celiski.conflict(a,b,True),(a,b))
+        for a,b in [('Metinde bilgi yok.', 'Bilgi var.'), ('1 km','1000 m'),
+                    ('Bu doğru değil.', 'Bu yanlış.'),('Saat 10 veya 11','Saat 12 veya 13')]:
+            self.assertFalse(celiski.conflict(a,b,True),(a,b))
+
+    def test_conflict_scope_and_shared_explanation(self):
+        start='Bu bölgedeki toprağın bileşimi ve tabaka kalınlığı önemlidir. '
+        docs=[dict(soru='Bu toprak nasıl olur?',yanıt=start+'Kalın bir tabakaya sahip toprak su geçirgen yapıda değildir.'),
+              dict(soru='Katmanların özelliklerini açıkla.',yanıt=start+'Kalın bir tabakaya sahip toprağın yapısı su geçirgendir.'),
+              dict(soru='Kar yağdı mı?',yanıt='Evet.',context='Dün kar yağdı.'),
+              dict(soru='Kar yağdı mı?',yanıt='Hayır.',context='Bugün hava açıktı.'),
+              dict(soru='Köprü açık mı?',yanıt='Evet.'),
+              dict(soru='Köprü açık mı',yanıt='Hayır.'),
+              dict(soru='Kar yağdı mı?',yanıt='Evet.',context='Bugün hava açıktı.',subcategory='rag_qa_unanswerable')]
+        m=self.add('\n'.join(map(veri.dump,docs)))
+        for tools in (['celiski'],['paragraf','celiski','yanit_benzer']):
+            s=self.op(m,'screen',checks=tools)
+            self.assertEqual(s['overlap']['celiski']['pairs'],2)
+            self.assertEqual(s['tools']['celiski']['incele'],4)
+            f=self.op(m,'screen_filter',reportId=s['id'],key='celiski')
+            self.assertEqual(f['filter']['count'],4)
+            doc=doku.api(dict(cmd='row',id=m['id'],r=1,reportId=s['id']))['eleme']
+            hit=doc['kontroller']['celiski']['eslesmeler'][0]
+            self.assertIn('değildir',hit['kesit'])
+            self.assertIn('geçirgendir',hit['diger'])
+
     def test_similarity_groups(self):
         import benzer
         for q,x,y in [('Öncüller: 1. Bütün %s ressamdır. Sonuç: Bazı ressamlar şairdir. Bu sonuç öncüllerden çıkar mı?', 'şairler', 'dağcılar'),
@@ -570,6 +687,68 @@ class Tests(unittest.TestCase):
                 self.assertEqual(baglam.check({'context':c},'Soru?',good)[0],'gecti')
                 self.assertEqual(baglam.check({'context':c},'Soru?',bad)[0],'incele')
 
+    def test_context_product_only_with_evidence(self):
+        import baglam
+        c='Uzaklık yaklaşık 7.8 ışık yılıdır.'
+        q='7,8 ışık yılı, bir ışık yılını 9,46 trilyon kilometre alırsak kaç kilometre?'
+        a='7,8 × 9,46 = 73,788. Yaklaşık 73,8 trilyon kilometre.'
+        other=('Uzunluk 12,5 metre.', '12,5 ile 2,25 çarpılırsa?', '12,5 * 2,25 = 28,125.')
+        for src,question,answer in [(c,q,a),other]:
+            result=baglam.check({'context':src},question,answer)
+            self.assertEqual(result[0],'gecti')
+            self.assertEqual(result[2]['istisnalar'][1]['yazilan'],answer.split(' = ')[1].split('.')[0])
+        for src,question,answer in [
+                (c,q,a.replace('73,788','73,789')), (c,q,a.replace('73,8 ','73,9 ')),
+                (c,q,a.replace('×','+')), (c,q.replace('9,46','9,44'),a),
+                ('Uzaklık 8,4 ışık yılıdır.',q,a), (c,q,a+' Başka bir değer 73,788.'),
+                (c,q,a.replace('9,46','9,47')), (c,q,a.replace('73,788','73,7885')),
+                (c,q,a.replace('73,788','73,788 milyar'))]:
+            with self.subTest(question=question,answer=answer):
+                self.assertEqual(baglam.check({'context':src},question,answer)[0],'incele')
+
+    def test_context_share_only_for_explicit_examples(self):
+        import baglam
+        c='Metindeki pay %20.'
+        a=('Güncel tutarın %20’si ayrılır. Örneğin 100 birim varsa bu pay 20 birimdir. '
+           'Para 80 birime düşerse aynı oran 16 birime karşılık gelir.')
+        def check(source,text):
+            return baglam.check({'context':source},'Nasıl hesaplanır?',text)
+        result=check(c,a)
+        self.assertEqual(result[0],'gecti')
+        self.assertEqual([i['yazilan'] for i in result[2]['istisnalar']],['100','80','16'])
+        self.assertEqual(check('Pay %15.','Pay %15. Örnek olarak 200 birim için tutar 30 birimdir.')[0],'gecti')
+        for src,answer in [
+                (c,a.replace('16 birime','17 birime')), (c,a.replace('20 birimdir','19 birimdir')),
+                (c,a.replace('80 birime','90 birime')), ('Pay %18.',a),
+                (c,a.replace('Örneğin','Bu ay')), (c,a.replace('16 birime','16 liraya')),
+                (c,a.replace('100 birim','100 litre')), (c,a+' Gerçek bakiye 80.'),
+                (c,a.replace('%20','%25')), (c,a.replace('aynı oran','başka oran'))]:
+            with self.subTest(src=src,answer=answer):
+                self.assertEqual(check(src,answer)[0],'incele')
+
+    def test_context_paired_pronoun_preserves_unrelated_warnings(self):
+        import baglam
+        row={'context':'Listedeki ülkeler Endonezya ve Japonya.'}
+        answer='İki seçenek var. Biri Endonezya, diğeri Japonya.'
+        def check(text):
+            return baglam.check(row,'Hangileri?',text)
+        self.assertEqual(check(answer)[0],'gecti')
+        for text in (answer.replace('Endonezya','Almanya'),answer.replace('Endonezya','Endonezya Kalesi'),
+                     answer.replace('var.','var,'),answer.replace(', diğeri Japonya',''),
+                     answer+' Yeni adres Örnek Limanı.'):
+            with self.subTest(text=text):
+                self.assertEqual(check(text)[0],'incele')
+
+    def test_context_exceptions_do_not_change_records(self):
+        rows=[dict(id='ornektir',messages=[
+            dict(role='user',content='Bağlam: Kaynakta örnek pay %15.\nSoru: Nasıl uygulanır?'),
+            dict(role='assistant',content='Pay %15. Örneğin 200 birim varsa pay 30 birimdir.')])]
+        original=json.dumps(rows,ensure_ascii=False)
+        report=doku.on_eleme.inspect(rows[0],None,['baglam'])
+        self.assertEqual(report['durum'],'gecti')
+        self.assertTrue(report['kontroller']['baglam']['istisnalar'])
+        self.assertEqual(json.dumps(rows,ensure_ascii=False),original)
+
     def test_context_names(self):
         import baglam
         for c,a in [('ABD merkezli.', 'Amerika Birleşik Devletleri merkezli.'),
@@ -604,6 +783,136 @@ class Tests(unittest.TestCase):
         a='<tool_call>{"name":"check","arguments":{}}</tool_call>'
         self.assertTrue(inspect(q,a,other,a))
         self.assertFalse(inspect(q,a,other,a.replace('check','Check')))
+
+    def test_review_export_scope_and_advice(self):
+        rows = [dict(id=i,soru='3+4',yanıt='7') for i in (1,2,3)]
+        m = self.add('\n'.join(map(veri.dump,rows)))
+        def packages(rid):
+            result = self.op(m,'review_export',reportId=rid)
+            return [json.loads(s) for s in Path(result['path']).read_text('utf8').splitlines()]
+        with patch.object(model,'endpoint',side_effect=AssertionError('Model çağrıldı')):
+            s = self.op(m,'screen',checks=['tekrar'])
+            self.assertEqual(s['review']['matches'],2)
+            pair, other = packages(s['id'])
+        self.assertEqual((pair['kayit'],pair['ilgili'][0]['kayit']),(rows[1],rows[0]))
+        self.assertIsNone(other['karar'])
+        self.assertFalse(other['eksik_baglam'])
+        args = dict(reportId=s['id'],r=2)
+        suggestion = dict(karar='cikar',gerekce='İlk satırla aynı.',oneri='')
+        with patch.object(model,'endpoint',return_value=dict(content=veri.dump(suggestion))) as fake:
+            advice = self.op(m,'review_model',**args)
+            self.assertEqual(advice['gorus'],suggestion)
+            self.assertEqual(json.loads(fake.call_args.args[1][1]['content']),pair)
+        for raw in ['{}','{"karar":"sil"}',veri.dump(dict(suggestion,body='{}')),
+                    veri.dump(dict(suggestion,karar='duzelt')), '{"gerekce":1,"gerekce":2}']:
+            with patch.object(model,'endpoint',return_value=dict(content=raw)), self.assertRaises(ValueError):
+                self.op(m,'review_model',**args)
+        self.assertEqual([self.row(m,r) for r in range(1,4)],rows)
+        newer = self.op(m,'screen',checks=['tekrar'],scope='selected',ids=[2])
+        with self.assertRaises(ValueError):
+            packages(s['id'])
+        only, = packages(newer['id'])
+        self.assertEqual(only['ilgili'],[])
+        self.assertTrue(only['eksik_baglam'])
+        self.assertEqual(only['eklenmeyen_satirlar'],[1])
+
+    def test_review_call_signature(self):
+        def row(q, args):
+            return veri.dump(dict(messages=[dict(role='user',content=q),dict(role='assistant',
+                content='<tool_call>'+veri.dump(dict(name='ara',arguments=args))+'</tool_call>')]))
+        m = self.add('\n'.join([row('Adres',dict(a=1,b='2')),row('Başka amaç',dict(b='2',a=1)),
+                                row('Tür farklı',dict(a=1,b=2))]))
+        s = self.op(m,'screen',checks=['cagri_tekrari'])
+        self.assertEqual(s['review'],dict(matches=1,match_percent=33.333,flagged=1,percent=33.333,closable=0))
+        self.assertEqual(s['counts']['ayir'],0)
+        x = doku.api(dict(cmd='row',id=m['id'],r=2,reportId=s['id']))
+        self.assertEqual(x['eleme']['kontroller']['cagri_tekrari']['eslesen'],1)
+
+    def test_review_one_sign_and_undo(self):
+        row = dict(messages=[dict(role='user',content='Ne dedi?'),
+                             dict(role='assistant',content='Ali dedi “Günaydın.')])
+        second = dict(soru='Açıklar mısın?',yanıt='Kedi (evcil hayvan')
+        m = self.add(veri.dump(row)+'\n'+veri.dump(second))
+        s = self.op(m,'screen',checks=['bicim'])
+        self.assertEqual(s['review']['closable'],2)
+        args = dict(reportId=s['id'],r=1)
+        preview = self.op(m,'review_close',preview=True,**args)
+        self.assertEqual(self.row(m),row)
+        self.assertEqual(preview['after']['messages'][1]['content'],'Ali dedi “Günaydın.”')
+        for bad in [dict(confirm=True),dict(token=preview['token']),dict(token=preview['token'],confirm=True,r=2)]:
+            with self.assertRaises(ValueError):
+                self.op(m,'review_close',**{**args,**bad})
+        after = self.op(m,'review_close',**args,confirm=True,token=preview['token'],
+                        body='{}',op='delete',scope='all')['meta']
+        self.assertIsNone(after['eleme'])
+        self.assertEqual(self.row(after),preview['after'])
+        self.assertEqual(self.row(after,2),second)
+        with self.assertRaises(ValueError):
+            self.op(after,'review_close',preview=True,**args)
+        undone = self.op(after,op='undo')['meta']
+        self.assertEqual(self.row(undone),row)
+
+    def test_review_refuses_ambiguous_edits(self):
+        rows = [dict(soru='Ne?',yanıt=a) for a in [
+            'Dosya (x[0]', 'Konu (iç (ayrıntı','Yıl (2024','Ali "deneme', 'Konu (örnek. Sonra',
+            'Asal mı (a+b','Türkçe (örnek\nbaşka','Ekli tek sözcük\'']]
+        rows += [dict(soru=q,yanıt='Konu (örnek') for q in ['A) Boş B) Dolu','Açık parantezi aynen yaz','Python kodu']]
+        rows.append(dict(messages=[dict(role='user',content='Ne?'),dict(role='assistant',content='Konu (örnek')]*2))
+        m = self.add('\n'.join(map(veri.dump,rows)))
+        s = self.op(m,'screen',checks=['bicim'])
+        self.assertEqual(s['review']['closable'],0)
+        for i,row in enumerate(rows,1):
+            with self.assertRaises(ValueError):
+                self.op(m,'review_close',reportId=s['id'],r=i,preview=True)
+            self.assertEqual(self.row(m,i),row)
+
+    def test_review_local_transport_and_download(self):
+        m = self.add('{"soru":"Soru","yanıt":""}')
+        s = self.op(m,'screen',checks=['yapi'])
+        with http.server.ThreadingHTTPServer(('127.0.0.1',0),FakeModel) as fake, \
+             http.server.ThreadingHTTPServer(('127.0.0.1',0),doku.Handler) as app:
+            for server in (fake,app):
+                threading.Thread(target=server.serve_forever,daemon=True).start()
+            try:
+                for kind in ('ollama','openai'):
+                    cfg = dict(kind=kind,name='test',url=f'http://127.0.0.1:{fake.server_port}')
+                    result = self.op(m,'review_model',r=1,reportId=s['id'],model=cfg)
+                    self.assertEqual(result['gorus']['karar'],'incele')
+                with self.assertRaises(ValueError):
+                    self.op(m,'review_model',r=1,reportId=s['id'],model=dict(url='https://example.org'))
+                packet = self.op(m,'review_export',reportId=s['id'])
+                with contextlib.closing(http.client.HTTPConnection('127.0.0.1',app.server_port)) as client:
+                    client.request('GET','/download/'+packet['file'])
+                    response = client.getresponse()
+                    self.assertEqual(response.status,200)
+                    self.assertEqual(json.loads(response.read())['kayit'],self.row(m))
+            finally:
+                fake.shutdown()
+                app.shutdown()
+
+    def test_review_mcp_read_only(self):
+        import inceleme_mcp
+        raw = b'{"sema":"doku.inceleme.v1","satir":1}\n'*2
+        source = io.BytesIO(raw)
+        package = inceleme_mcp.Package(source)
+        def msg(i,method,**kwargs):
+            return dict(jsonrpc='2.0',id=i,method=method,params=kwargs)
+        def call(i,**args):
+            return msg(i,'tools/call',name='inceleme_oku',arguments=args)
+        req = [msg(0,'initialize',protocolVersion='2025-06-18'),
+               dict(jsonrpc='2.0',method='notifications/initialized'),
+               msg(1,'tools/list'),call(2),call(3,baslangic=2),call(4,path='/tmp'),call(5,adet=11),
+               msg(6,'tools/call',name='delete',arguments={})]
+        out = io.BytesIO()
+        inceleme_mcp.serve(package,io.BytesIO('\n'.join(map(veri.dump,req)).encode()),out)
+        replies = [json.loads(s) for s in out.getvalue().splitlines()]
+        self.assertEqual(len(replies),7)
+        self.assertTrue(replies[1]['result']['tools'][0]['annotations']['readOnlyHint'])
+        self.assertEqual(json.loads(replies[2]['result']['content'][0]['text'])['sonraki'],2)
+        self.assertIsNone(json.loads(replies[3]['result']['content'][0]['text'])['sonraki'])
+        self.assertTrue(all('error' in x for x in replies[4:]))
+        self.assertEqual(source.getvalue(),raw)
+
 
     def test_screen_file(self):
         src=Path(folder.name)/'otomatik.jsonl'
@@ -709,6 +1018,95 @@ class Tests(unittest.TestCase):
         for r,ref in [(1,len(rows)),(len(rows),1)]:
             x=doku.api(dict(cmd='row',id=m['id'],r=r,reportId=s['id']))['eleme']
             self.assertEqual(x['kontroller']['ad_tekrari']['eslesen'],ref)
+
+    def test_operation_groups_and_filters(self):
+        def work(a,b,x,y):
+            return dict(soru=f'{a} bir işi tek başına {x} günde, {b} ise aynı işi {y} günde bitiriyor. '
+                             'İkisi birlikte çalışırsa iş kaç günde biter?',yanıt=f'{a} ve {b} birlikte yapar.')
+        rows=[work('Arda','Nil',3,6),work('Ela','Ege',6,3),work('Ali','Buse',3,6),
+              # 4 ve 4 de iki gün sürer, ancak girdiler farklı.
+              work('Ada','Emre',4,4),
+              dict(soru="Fiyatı 600 TL olan bir çanta %25 indirimle satılıyor. İndirimli fiyat kaç TL'dir?",yanıt=450),
+              dict(soru="Bir mağaza, etiket fiyatı 600 TL olan mont için %25 indirim yapıyor. Müşteri kasada ne kadar öder?",yanıt='450 TL'),
+              dict(soru="500 TL'lik bir üründe %10 indirim uygulanırsa ödenecek tutar ne olur? Adım adım göster.",yanıt='450 TL')]
+        m=self.add('\n'.join(map(veri.dump,rows)))
+        stats=self.op(m,'screen',checks=['islem_tekrari'])
+        g=stats['operation_groups']
+        self.assertEqual((g['groups'],g['members'],g['extra']),(2,5,3))
+        self.assertEqual(stats['counts'],dict(gecti=4,incele=3,ayir=0,atla=0))
+        kinds={v['name']:k for k,v in g['kinds'].items()}
+        for key,n in [('islem_tekrari',3),('islem_grubu',5),('islemgrup_1',3),
+                      ('islemgrup_5',2),(kinds['Ortak iş'],3),(kinds['İndirim'],2)]:
+            result=self.op(m,'screen_filter',key=key,reportId=stats['id'])
+            self.assertEqual(result['filter']['count'],n)
+        for r,ref in ((1,2),(2,1),(3,1),(5,6),(6,5)):
+            entry=doku.api(dict(cmd='row',id=m['id'],r=r,reportId=stats['id']))['eleme']
+            item=entry['kontroller']['islem_tekrari']
+            self.assertEqual(item['eslesen'],ref)
+            self.assertTrue(item['girdiler'])
+            self.assertEqual(item['ilk'],r in (1,5))
+        partial=self.op(m,'screen',scope='selected',ids=[3],checks=['islem_tekrari'])
+        g=partial['operation_groups']
+        self.assertEqual((g['groups'],g['members'],g['extra']),(1,1,1))
+        self.assertEqual(self.op(m,'screen_filter',key='islemgrup_1',reportId=partial['id'])['filter']['count'],1)
+        self.assertNotIn('operation_groups',self.op(m,'screen',checks=['yapi']))
+        self.assertEqual(self.row(m,3),rows[2])
+
+    def test_operation_signatures(self):
+        import islem_tekrari
+        def key(q):
+            result=islem_tekrari.signature(dict(soru=q,yanıt='Sonuç'),doku.on_eleme.pair)
+            self.assertIsNotNone(result,q)
+            return result[0]
+        def balls(r,b,g):
+            return (f'Bir torbada {r} kırmızı, {b} mavi ve {g} yeşil bilye var. '
+                    '(a) Rastgele çekilen bir bilyenin kırmızı olma olasılığı nedir? '
+                    '(b) Geri koymadan art arda çekilen iki bilyenin ikisinin de kırmızı olma olasılığı nedir?')
+        self.assertEqual(key(balls(3,4,5)),key(balls(3,5,4)))
+        self.assertNotEqual(key(balls(3,4,5)),key(balls(4,3,5)))
+        self.assertNotEqual(key(balls(3,4,5)),key(balls(3,2,7)))
+        self.assertEqual(key('Bir menüde 8 farklı yemek var. (a) 3 farklı yemek kaç farklı şekilde seçilebilir? '
+                             '(b) Seçilen 3 yemeğin servis sırası da önemliyse kaç farklı seçenek vardır?'),
+                         key('8 sporcunun katıldığı bir yarışta (a) finale kalacak 3 sporcu kaç farklı şekilde belirlenebilir? '
+                             '(b) İlk 3 sıra (derece sırası önemli) kaç farklı şekilde oluşabilir?'))
+        for a,b in [
+            ("42 ve 56 sayılarının EBOB'unu ve EKOK'unu bul.","56 ve 42 sayılarının EBOB ve EKOK'unu bulun."),
+            ('x² − 4 = 0 denkleminin köklerini bul.','Şu ikinci dereceden denklemi çöz: x² - 4 = 0'),
+            ("Ali'nin yaşı, Ece'nin yaşının 3 katıdır. 5 yıl sonra yaşları toplamı 50 olacaktır. İkisinin bugünkü yaşları kaçtır?",
+             "Can'ın yaşı, Ela'nın yaşının 3 katıdır. 5 yıl sonra yaşları toplamı 50 olacaktır. İkisinin bugünkü yaşları kaçtır?"),
+            ('Bir kasabanın nüfusu 100 iken 150 oldu. Yüzde kaç arttı?',
+             'Bir sitenin ziyaretçi sayısı 100 iken 150 oldu. Yüzde kaç arttı?'),
+            ('350 TL; Ada ve Can arasında 2:5 oranında paylaştırılıyor. Her biri kaç TL alır?',
+             '350 TL; Ali ve Ayşe arasında 5:2 oranında paylaştırılıyor. Her biri kaç TL alır?'),
+            ('3 + 15','15 + 3'),('1/3 + 2/5','2/5 + 1/3'),
+            ('Aşağıdaki denklem sistemini çöz:\n2x + 1y = 3\n3x - 2y = 1',
+             'Denklem sistemini çözün:\n3x - 2y = 1\n2x + y = 3')]:
+            self.assertEqual(key(a),key(b))
+        for a,b in [('6 - 4','4 - 6'),('6 ÷ 4','4 ÷ 6'),('6 + 4','6 × 4'),
+                    ("Fiyatı 200 TL olan bir çanta %15 indirimle satılıyor. İndirimli fiyat kaç TL'dir?",
+                     'Bir ceketin fiyatı 200 TL. Ceket %15 indirimli satılıyor ve indirimli fiyata %20 KDV ekleniyor. Son fiyat nedir?'),
+                    ('3 Mart 2025 ile 9 Mart 2025 arasında kaç gün vardır (başlangıç günü sayılmaz, bitiş günü sayılır)?',
+                     '3 Mayıs 2025 ile 9 Mayıs 2025 arasında kaç gün vardır (başlangıç günü sayılmaz, bitiş günü sayılır)?'),
+                    ('1/2 - 1/4','1/4 - 1/2'),('3 cm kaç m eder?','3 m kaç cm eder?'),
+                    ('Bugün günlerden Salı. 3 gün sonra hangi gün olur?','Bugün günlerden Salı. 3 gün önce hangi gündü?'),
+                    ('x² + 4x + 3 = 0 denkleminin köklerini bul.','x² - 4x + 3 = 0 denkleminin köklerini bul.'),
+                    ('Bugün günlerden Salı. 3 gün sonra hangi gün olur?','Bugün günlerden Cuma. 3 gün sonra hangi gün olur?'),
+                    ('Ali bir işi tek başına 5 günde, Ece ise aynı işi 10 günde bitiriyor. İkisi birlikte çalışırsa iş kaç günde biter?',
+                     'Bir musluk bir depoyu 5 saatte, başka bir musluk aynı depoyu 10 saatte dolduruyor. İki musluk birlikte açılırsa depo kaç dakikada dolar?')]:
+            self.assertNotEqual(key(a),key(b))
+
+    def test_operation_boundaries(self):
+        a=dict(soru='3 + 4',yanıt='7')
+        b=dict(soru='4 + 3',yanıt='7')
+        rows=[a,a,dict(a,yanıt='8'),dict(b,context='özel'),dict(b,tools=[{}]),dict(b,input='başka'),
+              dict(messages=[dict(role='system',content='Açıkla'),dict(role='user',content='4 + 3'),
+                             dict(role='assistant',content='7')]),
+              dict(b,yanıt=''),dict(b,soru='4 + 3 gün sonra?'),dict(b,soru='0 ÷ 0')]
+        m=self.add('\n'.join(map(veri.dump,rows)))
+        stats=self.op(m,'screen',checks=['islem_tekrari','tekrar','benzer'])
+        self.assertEqual(stats['operation_groups']['groups'],0)
+        self.assertEqual(stats['tools']['tekrar']['ayir'],1)
+        self.assertGreaterEqual(stats['tools']['benzer']['incele'],1)
 
     def test_solver_report(self):
         q="48 ve 60 sayılarının EBOB'unu ve EKOK'unu bul."
@@ -907,6 +1305,7 @@ class Tests(unittest.TestCase):
             dict(text='„ilk’e“'),dict(text="Metinde 'ısı 100'e kadar"),
         ]
         m=self.add('\n'.join(json.dumps(x) for x in ok+bad))
+        self.assertEqual(m['issues'],len(bad))
         s=self.op(m,'screen',checks=['bicim'])
         self.assertEqual(s['formatting']['exception_records'],len(ok))
         for key,n in [('bicim_istisna',len(ok)),('bicim',len(bad))]:
@@ -917,13 +1316,87 @@ class Tests(unittest.TestCase):
             self.assertEqual(check['durum'],'gecti' if i<len(ok) else 'incele', (ok+bad)[i])
             self.assertEqual(bool(check.get('istisnalar')),i<len(ok))
 
+    def test_format_embedded_content(self):
+        call='<tool_call>'+veri.dump(dict(name='tara',arguments={'s':'(()'}))+'</tool_call>'
+        quoted='Şu diziyi tara: "(()"'
+        code='```python\nprint(")")\n```'
+        inline='Örnek: `r"("`'
+        tools='<tools>'+veri.dump([dict(function=dict(name='tara',description="Find the character '"))])+'</tools>'
+        ok=[dict(soru=quoted,yanıt=call),dict(text="Sözlükte 'anahtar2'nin değeri."),
+            dict(text="Yarın ${yer}'da buluşuruz."),dict(text="[[1, 2], [3, 4]]'deki öğe."),
+            dict(text='Konum 40° 42\' 51" kuzey.'),dict(text="Yol 'C:\\test\\' olarak ayarlı."),
+            dict(text=inline),dict(soru='Yaz.',yanıt=code)]
+        bad=[dict(soru=quoted,yanıt=call+' Şuna bak ['),
+             dict(soru=quoted,yanıt=call.replace('(()','()')),
+             dict(soru=quoted,yanıt=call.replace('tara','')),
+             dict(soru=quoted,yanıt=call.replace('}}','}')),
+             dict(text=tools),dict(text=inline+' (eksik'),dict(text='Örnek: `r"(" +`'),
+             dict(soru='Yaz.',yanıt=code+' (eksik'),dict(soru='Yaz.',yanıt=code.replace('print(', 'print['))]
+        # Dizge içindeki parantez, eksik parantezi salt sayımda dengeleyebilir.
+        broken=dict(soru='Yaz.',yanıt=code.replace('print(', 'print(('))
+        self.assertEqual(doku.on_eleme.inspect(broken,None,['bicim','python'])['durum'],'incele')
+        m=self.add('\n'.join(map(veri.dump,ok+bad)))
+        self.assertEqual(m['issues'],len(bad))
+        s=self.op(m,'screen',checks=['bicim'])
+        self.assertEqual(s['counts'],dict(gecti=len(ok),incele=len(bad),ayir=0,atla=0))
+        with contextlib.closing(veri.connect(m['id'])) as c:
+            for r,err,state in c.execute('SELECT r,err,state FROM rows JOIN eleme USING(r)'):
+                self.assertEqual(bool(err),r>len(ok),(ok+bad)[r-1])
+                self.assertEqual(state,'incele' if err else 'gecti')
+
+    def test_context_old_copy_edit_and_undo(self):
+        first={'text':'1) Başlık'}
+        m=self.add(veri.dump(first)+'\n{"text":"["}\n{bozuk')
+        def issues(m):
+            return self.op(m,'filter',rules=[dict(op='issues')])['filter']['count']
+        self.assertEqual(issues(m),2)
+        with contextlib.closing(veri.connect(m['id'])) as c,c:
+            old=veri.meta(c)
+            old.pop('context_checked')
+            old['issues']=3
+            veri.put(c,'meta',old)
+            c.execute('UPDATE rows SET err=? WHERE r=1',(veri.raw_issue(first),))
+        self.assertEqual(issues(m),3)
+        self.op(m,'screen',checks=['bicim'])
+        m=doku.api(dict(cmd='meta',id=m['id']))
+        self.assertFalse(m.get('filter'))
+        self.assertEqual((m['issues'],m['broken'],issues(m)),(2,1,2))
+        self.assertEqual(self.row(m),first)
+        m=self.op(m,op='edit',scope='selected',ids=[1],body=veri.dump(dict(text='1) Başlık [')))['meta']
+        self.assertEqual((m['issues'],issues(m)),(3,3))
+        m=self.op(m,op='undo')['meta']
+        self.assertEqual((m['issues'],issues(m)),(2,2))
+        self.assertEqual(self.row(m),first)
+
+    def test_prime_proof(self):
+        q='37 sayısının asal olduğunu bölenlerini kontrol ederek göster.'
+        a=('6² < 37 < 7² olduğundan 37 bileşik olsaydı 6 veya daha küçük bir asal böleni olurdu.\n\n'
+           'Denenmesi gereken asal sayılar 2, 3 ve 5. Bu sayılara bölündüğünde kalanlar sırasıyla '
+           '1, 1 ve 2. Hiçbir kalan sıfır olmadığı için 37 asaldır.')
+        self.assertEqual(cozum.check(q,a)[0],'gecti')
+        reverse=a.replace('2, 3 ve 5','5, 3 ve 2').replace('1, 1 ve 2','2, 1 ve 1')
+        self.assertEqual(cozum.check(q,reverse.replace('²','^2'))[0],'gecti')
+        for before,after in [('6²','5²'),('7²','8²'),('37 bileşik','31 bileşik'),('6 veya','5 veya'),
+                             ('2, 3 ve 5','2 ve 3'),('2, 3 ve 5','2, 3 ve 3'),('3 ve 5','3 ve 4'),
+                             ('1, 1 ve 2','1 ve 1'),('1, 1 ve 2','1, 2 ve 1')]:
+            self.assertEqual(cozum.check(q,a.replace(before,after))[0],'incele',after)
+        self.assertEqual(cozum.check(q,'37 asaldır.')[0],'incele')
+        self.assertEqual(cozum.check(q,a.replace('asaldır','asal değildir'))[0],'ayir')
+        self.assertEqual(cozum.check(q,a.replace('37 asaldır','31 asaldır'))[0],'ayir')
+        for n in ('4','49','77'):
+            other=q.replace('37',n)
+            self.assertEqual(cozum.check(other,n+' asaldır.')[0],'ayir')
+            self.assertEqual(cozum.check(other,n+' asal değildir.')[0],'incele')
+        for n in ('0','1','100000001'):
+            self.assertFalse(cozum.check(q.replace('37',n),a)[2]['cozuldu'])
+
     def test_suffix_report(self):
         example={'messages':[dict(role='system',content="3'de"),dict(role='user',content="Bağlam:\n2023'de.\n\nSoru: 6'e mi?"),
                              dict(role='assistant',content="2'e ve 6'e böl."),dict(role='user',content="7'ye mi?"),
                              dict(role='assistant',content="9'e böl."),dict(role='tool',content="2'e")]}
         m=self.add('\n'.join(json.dumps(x) for x in [example,dict(soru="5'te",yanıt="1'de"),dict(soru="Soru",yanıt="Yanıt")]))
         s=self.op(m,'screen',checks=['sayi_eki'])
-        self.assertEqual(s['version'],'3.7')
+        self.assertEqual(s['version'],'3.14')
         self.assertEqual(s['counts'],dict(gecti=1,incele=1,ayir=0,atla=1))
         self.assertEqual(s['suffixes']['issues'],5)
         self.assertEqual(s['suffixes']['checked'],8)
@@ -941,6 +1414,168 @@ class Tests(unittest.TestCase):
         self.assertNotIn('suffixes',old)
         self.assertEqual(old['counts']['gecti'],3)
 
+
+    def test_units_and_named_answers(self):
+        examples=[
+            ("Ada'nın 10,00 TL birikimi var ve her hafta 4,50 TL ekliyor. Kaç tam hafta sonra Ada'nın en az 20,00 TL parası olur?",
+             '3 hafta','3 gün'),
+            ('28 Şubat 2024 ile 1 Mart 2024 arasında kaç gün vardır (başlangıç günü sayılmaz, bitiş günü sayılır)?',
+             '2 gün','1 gün'),
+            ('Bir ebeveyn 45 yaşında. 5 yıl sonra ebeveynin yaşı, çocuğunun o zamanki yaşının 2 katı olacak. Çocuk şimdi kaç yaşında?',
+             '20 yaşında','20 hafta'),
+            ('Bir musluk bir depoyu 10 saatte, başka bir musluk aynı depoyu 8 saatte dolduruyor. İki musluk birlikte açılırsa depo kaç dakikada dolar?',
+             '800/3 dakika','800/3 saat'),
+            ('Ada önce 60 km yolu 60 km/sa hızla, ardından 60 km yolu 30 km/sa hızla gidiyor. Tüm yolculuğun ortalama hızı kaç km/sa olur?',
+             '40 km/sa','45 km/sa'),
+            ("18 ve 24 sayılarının EBOB ve EKOK'unu bulun.",
+             'EBOB = 6, EKOK = 72','EBOB = 72, EKOK = 6'),
+            ('"Ali ve Ece" ifadesinde kaç kelime ve boşluklar hariç kaç karakter vardır?',
+             '3 kelime, boşluklar hariç 8 karakter','3 kelime, boşluklar hariç 10 karakter'),
+            ('3 kişilik bir tarifte 300 g un ve 80 g şeker kullanılıyor. 7 kişi için kaç gram un ve şeker gerekir?',
+             '700 g un ve 560/3 g şeker','700 g şeker ve 560/3 g un')]
+        for question,yes,no in examples:
+            with self.subTest(q=question):
+                good=doku.on_eleme.hesap.check(question,'Açıklama.\n\n**Cevap:** '+yes)
+                self.assertEqual(good[0],'gecti')
+                self.assertEqual(good[2]['okunan'],yes)
+                self.assertNotEqual(doku.on_eleme.hesap.check(question,no)[0],'gecti')
+                self.assertEqual(doku.on_eleme.hesap.check(question,'**Cevap:** '+no+'\n**Cevap:** '+yes)[0],'incele')
+        check=doku.on_eleme.hesap.check
+        self.assertEqual(check(examples[5][0],'6, 72')[0],'gecti')
+        self.assertEqual(check(examples[7][0],'700 g un ve 560/0 g şeker')[0],'incele')
+        q=examples[4][0].replace('ardından 60','ardından 30')
+        self.assertEqual(check(q,'45 km/sa')[0],'gecti')
+        self.assertEqual(check(q,'Hızların basit ortalaması değildir.\n**Cevap:** 45 km/sa')[0],'ayir')
+
+    def test_explicit_rounding(self):
+        check=doku.on_eleme.hesap.check
+        up=' Tam yarım kuruşu yukarı yuvarlayın.'
+        tax='Bir ceketin fiyatı 885,00 TL. Ceket %5 indirimli satılıyor ve indirimli fiyata %10 KDV ekleniyor. Son fiyat nedir?'
+        interest='Yıllık %5 bileşik faiz veren bir hesaba 1000,00 TL yatırıyorsunuz. 3 yıl sonra hesapta ne kadar para olur? Kuruşa yuvarlayın.'
+        for q,exact,right,wrong in [(tax,'924,825','924,83','924.82'),(interest,'1157,625','1157,63','1157.62')]:
+            self.assertEqual(check(q+up,right+' TL')[0],'gecti')
+            self.assertEqual(check(q+up,wrong+' TL')[0],'ayir')
+            self.assertEqual(check(q+up,exact+' TL')[0],'ayir')
+            self.assertEqual(check(q+up,right+' USD')[0],'incele')
+        self.assertEqual(check(tax,'924,825 TL')[0],'gecti')
+        q=tax+' Sonucu en yakın kuruşa yuvarlayın.'
+        self.assertNotEqual(check(q,'924,825 TL')[0],'gecti')
+        self.assertEqual(check(q,'924.83 TL')[0],'gecti')
+
+    def test_static_python_validation(self):
+        q=('Her defasında bir adım ilerleyen 2 elemanlı bir pencereyle hareketli ortalamaları hesaplayan '
+           '\x60average(values)\x60 adlı bir Python fonksiyonu yazın. Ortalamaları liste olarak döndürün. '
+           'Listede 2 elemandan az değer varsa boş liste döndürün.')
+        code="""def average(values):
+    if len(values)<2:
+        return []
+    window = sum(values[:2])
+    result = [window / 2]
+    for i in range(2, len(values)):
+        window += values[i] - values[i - 2]
+        result.append(window / 2)
+    return result"""
+        tests="""assert average([1]*2) == [1.0]
+assert average([]) == []
+assert len(average(list(range(10)))) == 10 - 2 + 1
+assert abs(average(list(range(10)))[0] - sum(range(2))/2) < 1e-9"""
+        fence=chr(96)*3
+        def block(src):
+            return fence+'python\n'+src+'\n'+fence
+        a=block(code)+'\nÖrnek testler\n'+block(tests)
+        good=cozum.check(q,a)
+        self.assertEqual(good[0],'gecti')
+        self.assertEqual(good[2]['test_sayisi'],4)
+        self.assertFalse(good[2]['calistirildi'])
+        wrong=[a.replace('values[i - 2]','values[i - 1]'),a.replace('== [1.0]','== [2.0]'),
+               a.replace('return result','return []'),a.replace('def average','def other'),
+               a.replace('def average','@classmethod\ndef average'),a.replace('def average','import os\ndef average'),
+               a.replace('assert average([])','print("extra")\nassert average([])'),
+               a.replace('window =','window = '+('+'*1000)),a+block('pass'),a+'x',a[:-1],block(code)]
+        with patch('builtins.exec',side_effect=AssertionError('Kod yürütüldü')):
+            for sample in wrong:
+                self.assertEqual(cozum.check(q,sample)[0],'incele')
+                self.assertEqual(doku.on_eleme.python_answer(sample,q)[0],'incele')
+            self.assertEqual(cozum.check(q,a)[0],'gecti')
+        m=self.add('\n'.join(veri.dump(dict(soru=q,yanıt=t)) for t in [a,wrong[0]]))
+        for tools in (['python'],['hesap'],['hesap','python']):
+            self.assertEqual(self.op(m,'screen',checks=tools)['counts']['incele'],1)
+
+    def test_conversation_results_and_filter(self):
+        def record(*texts):
+            msgs=[dict(role='system',content='Türkçe yanıtla.')]
+            msgs.extend(dict(role=('user','assistant')[i%2],content=t) for i,t in enumerate(texts))
+            return dict(messages=msgs,category='math_reasoning',num_turns=len(texts)//2)
+        root=['2 + 3','5','Nasıl hesapladın?', '2 + 3 = 5 olur.']
+        rows=[record(*root,'9 - 2','7','Tekrar açıklar mısın?','9 − 2 = 7.'),
+              record('2 + 3','4',*root[2:],'9 - 2','7'),
+              record(*root[:3],'2 + 3 = 4.','9 - 2','7'),
+              record(*root,'9 - 2','7',*root[2:]),
+              record(*root[:3],'Elbette.'),
+              record(*root[:2],'Yeni soru, alanı nasıl bulurum?',root[-1]),
+              record(*root[:2],'Şimdi farklı bir sayı düşün.','5')]
+        m=self.add('\n'.join(map(veri.dump,rows)))
+        s=self.op(m,'screen',checks=['hesap','yapi'])
+        self.assertEqual(s['counts'],dict(gecti=1,incele=5,ayir=1,atla=0))
+        self.assertEqual(s['dialogs']['records'],7)
+        self.assertEqual(s['dialogs']['flagged'],6)
+        def info(i):
+            return doku.api(dict(cmd='row',id=m['id'],r=i,reportId=s['id']))['eleme']['kontroller']['hesap']
+        self.assertEqual([t.get('dayanak') for t in info(1)['turlar']],[None,1,None,3])
+        self.assertEqual(info(2)['turlar'][0]['durum'],'ayir')
+        self.assertEqual(info(3)['turlar'][1]['durum'],'incele')
+        self.assertEqual(self.op(m,'screen_filter',key='diyalog',reportId=s['id'])['filter']['count'],7)
+        self.assertEqual(self.row(m),rows[0])
+        export=self.op(m,'screen_export',reportId=s['id'])
+        first=json.loads(Path(export['path']).read_text('utf8').splitlines()[0])
+        self.assertEqual(first['kontroller']['hesap'],info(1))
+
+    def test_conversation_context_and_order(self):
+        def row(*texts):
+            return dict(messages=[dict(role=('user','assistant')[i%2],content=t)
+                                  for i,t in enumerate(texts)])
+        def inspect(d,tool):
+            return doku.on_eleme.inspect(d,None,[tool])['durum']
+        ctx='Bağlam:\nKöyde 43 hane var.\nSoru: Kaç hane var?'
+        self.assertEqual(inspect(row(ctx,'43','Tekrar söyler misin?','44 hane.'),'baglam'),'incele')
+        self.assertEqual(inspect(row(ctx,'44',ctx,'43'),'baglam'),'incele')
+        self.assertEqual(inspect(row(ctx,'43',ctx.replace('43','12'),'12'),'baglam'),'gecti')
+        self.assertEqual(inspect(row('Yalnızca JSON yaz.','{','Peki?','Evet.'),'json'),'incele')
+        bad='python\nx =\n'
+        self.assertEqual(inspect(row('Kod',chr(96)*3+bad+chr(96)*3,'Peki?','Evet.'),'python'),'incele')
+        d=row('3 + 4','7','Nasıl?','3 + 4 = 7')
+        self.assertEqual(inspect(dict(d,num_turns=1),'yapi'),'incele')
+        d['messages'].pop(1)
+        self.assertEqual(inspect(d,'hesap'),'incele')
+        self.assertEqual(inspect(d,'yapi'),'incele')
+        self.assertEqual(inspect(row(*(['4 + 1','5']*65)),'hesap'),'incele')
+
+    def test_conversation_changed_inputs(self):
+        def state(q,a,follow,reply):
+            d=dict(messages=[dict(role=r,content=t) for r,t in zip(
+                ['user','assistant']*2,(q,a,follow,reply))])
+            return doku.on_eleme.inspect(d,None,['hesap'])['durum']
+        first='600 TL; Ada ve Can arasında 1:2 oranında paylaştırılıyor. Her biri kaç TL alır?'
+        answer='Ada 200 TL, Can 400 TL alır.'
+        ask='İsimler Nil ve Can, oran da 3:1 olsaydı nasıl olurdu?'
+        self.assertEqual(state(first,answer,ask,'Nil 450 TL, Can 150 TL alır. Toplam 600 TL.'),'gecti')
+        self.assertEqual(state(first,answer,ask,'Can 450 TL, Nil 150 TL alır. Toplam 600 TL.'),'incele')
+        first='Bir kasabanın nüfusu 800 iken 600 oldu. Yüzde kaç azaldı?'
+        answer='%25 azalış olmuştur.'
+        ask='Neden 800’e böldük?'
+        self.assertEqual(state(first,answer,ask,'Başlangıç 800. Azalış 200 / 800 = 0,25 yani %25.'),'gecti')
+        self.assertEqual(state(first,answer,ask,'Başlangıç 800. Azalış 200 / 800 = 0,25 yani %20.'),'incele')
+        self.assertEqual(state(first,answer,'Başlangıç 600 olsaydı ne olurdu?',
+                               'Başlangıç 800. Azalış 200 / 800 = 0,25 yani %25.'),'incele')
+
+    def test_conversation_operation_root(self):
+        rows=[dict(soru='9 + 7',yanıt='16'),
+              dict(messages=[dict(role=r,content=t) for r,t in zip(['user','assistant']*2,
+                   ('7 + 9','16','Nasıl buldun?','7 + 9 = 16.'))])]
+        m=self.add('\n'.join(map(veri.dump,rows)))
+        s=self.op(m,'screen',checks=['hesap','islem_tekrari'])
+        self.assertEqual(s['operation_groups']['groups'],1)
+        self.assertEqual(s['tools']['hesap']['gecti'],2)
 
     def test_cancel(self):
         m=self.add('abc\n'*60000,'txt')

@@ -147,7 +147,7 @@ def validate(value, spec, path, warnings, depth=0, root=None, budget=None):
                 raise ValueError(f'{path} için {key} sınırı {limit}, verilen {size}.')
 
 
-def check(d):
+def check(d, collected=None):
     """Son asistan çağrısı eğitim hedefi olabilir. Ardından sonuç şart değil."""
     messages = d.get('messages', [])
     if not isinstance(messages, list):
@@ -200,6 +200,8 @@ def check(d):
             key = count
         pending[key] = name
         names.append(name)
+        if collected is not None:
+            collected.append((name,args))
 
     def result(msg):
         nonlocal answers

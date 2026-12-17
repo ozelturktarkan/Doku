@@ -169,11 +169,13 @@ def solve(q):
         union=a+b-both
         require(both<=min(a,b) and union<=n)
         return Result('Dahil etme ve çıkarma',f'En az biri {union}, yalnızca birincisi {a-both}, hiçbiri {n-union} kişidir.',
-                      f'Kesişim bir kez çıkarıldı. Birleşim {a} + {b} − {both} = {union}.')
+                      f'Kesişim bir kez çıkarıldı. Birleşim {a} + {b} − {both} = {union}.',
+                      inputs=(n,a,b,both))
     m=re.fullmatch(r'İki basamaklı bir sayının rakamlarının toplamı (\d+) ediyor\. Rakamları yer değiştirdiğinde sayı '
                    r'(\d+) (azalıyor|artıyor)\. Bu sayı kaçtır\?',q)
     if m:
         delta=int(m[2])*(-1 if m[3]=='azalıyor' else 1)
         valid=[x for x in range(10,100) if x//10+x%10==int(m[1]) and x%10*10+x//10-x==delta]
         require(len(valid)==1)
-        return Result('Basamak bulmacası',str(valid[0]),'İki basamaklı sayılardan yalnızca biri toplam ve ters çevirme koşulunu sağlıyor.')
+        return Result('Basamak bulmacası',str(valid[0]),'İki basamaklı sayılardan yalnızca biri toplam ve ters çevirme koşulunu sağlıyor.',
+                      inputs=(int(m[1]),delta))

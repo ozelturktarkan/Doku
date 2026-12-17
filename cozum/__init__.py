@@ -2,7 +2,7 @@
 from fractions import Fraction
 import re
 
-from . import matematik, mantik, islemler, kod
+from . import asallik, matematik, mantik, islemler, kod, fonksiyon
 from .ortak import numbers, require
 
 NUMBER=re.compile(r'-?[0-9]+(?:[.,/][0-9]+)?')
@@ -16,6 +16,8 @@ def solve(q):
     q=q.strip().replace('\r\n','\n')
     if q.startswith(kod.PROMPTS):
         return kod.solve(q)
+    if 'Python fonksiyonu yazın' in q:
+        return fonksiyon.solve(q)
     return mantik.solve(q) or islemler.solve(q) or matematik.solve(q)
 
 
@@ -56,6 +58,8 @@ def read_sets(a):
 
 def read_answer(solution, a):
     mode=solution.mode
+    if mode=='prime_proof':
+        return asallik.read_answer(a)
     if mode=='code':
         # Çıktının başında veya sonunda anlamlı boşluklar olabilir.
         m=re.match(r'Çıktı:\n```(?:text)?\n(.*?)\n```(?:\n|$)',a,re.S)
@@ -83,6 +87,8 @@ def read_answer(solution, a):
 
 
 def check_steps(solution, a):
+    if solution.mode=='prime_proof':
+        return asallik.check_steps(solution,a)
     if solution.mode=='bits':
         pairs=re.findall(r'^\s*(\d+) = ([01]+)$',a,re.M)
         lines=re.findall(r'^(AND|OR|XOR) += ([01]+) = (\d+)$',a,re.M)
@@ -123,7 +129,7 @@ def compare(sol,actual,a):
         same=canonical(expected)==canonical(actual)
     if not same:
         # Başka bir anlatım, eşdeğer çarpan sırası veya başka bir dizi kuralı mümkün.
-        comparable=mode in ('code','sets','syllogism','conditional','bubble','clock') or (
+        comparable=mode in ('code','sets','syllogism','conditional','bubble','clock','prime_proof') or (
             mode not in ('series','factors') and
             NUMBER.sub('#',expected.rstrip('.'))==NUMBER.sub('#',actual.rstrip('.')))
         state='ayir' if comparable else 'incele'
@@ -143,6 +149,8 @@ def check(q,a):
         return 'incele','Soru kalıbının değerleri veya tek çözüm koşulu doğrulanamadı.',{'cozuldu':False}
     if sol is None:
         return None
+    if sol.mode=='function':
+        return fonksiyon.check(sol,a)
     detail=dict(sablon=sol.name,cozuldu=True,beklenen=sol.expected[:600])
     try:
         require(isinstance(a,(str,int,float)) and not isinstance(a,bool) and len(str(a))<=16384)
