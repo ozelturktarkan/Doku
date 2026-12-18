@@ -2,18 +2,24 @@
   <img src="web/logo.svg" alt="" width="68">
   <h1>Türk Veri İşleme Dokusu</h1>
   <p><strong>Türkçe Verileri Türk Halısı Dokur gibi İlmek ilmek dokuyun.</strong></p>
-  <p>v3.14 &nbsp; · &nbsp; 19 yerel denetim &nbsp; · &nbsp; Python 3.11+ &nbsp; · &nbsp; Ek paket gerektirmez</p>
+  <p>v3.15 &nbsp; · &nbsp; 19 yerel denetim &nbsp; · &nbsp; Python 3.11+ &nbsp; · &nbsp; Ek paket gerektirmez</p>
 </div>
 
 ![Kilim desenli şerit](tanitim/dokuma.svg)
 
-**[v3.14 ZIP paketini indir](paket/Turk-veri-isleme-dokusu-v3.14.zip?raw=1)** · [Kullanım rehberi](KULLANIM.md) · [Sürüm notları](SURUM-NOTLARI.md) · [Eski sürümler](Eski%20Sürümler/README.md)
+**[v3.15 ZIP paketini indir](paket/Turk-veri-isleme-dokusu-v3.15.zip?raw=1)** · [Kullanım rehberi](KULLANIM.md) · [Sürüm notları](SURUM-NOTLARI.md) · [Eski sürümler](Eski%20Sürümler/README.md)
 
 Bir eğitim dosyasında aynı soru farklı kişi adlarıyla kaç kez sorulmuş? İkinci yanıtta verilen sayı ilk turdaki hesapla tutarlı mı? Kaynak metinde bulunmayan bir tarih yanıta nereden girmiş?
 
 **Doku**, Türkçe metinleri ve sohbet verilerini bilgisayarınızda tarar. Şüpheli kayıtları gruplar, ilgili satırları yan yana incelemenizi sağlar ve bir kaydın neden işaretlendiğini gösterir. Ön eleme sırasında metinler, puanlar ve seçenek sırası korunur. Hangi örneğin kalacağına siz karar verirsiniz.
 
 ![Türk Veri İşleme Dokusu’nun örnek kayıtları gösteren veri tablosu](tanitim/tablo.jpg)
+
+## v3.15’te neler değişti?
+
+- **Karıştırınca aynı eşleşmeler.** Yakın soru ve yanıtlar içeriklerine göre karşılaştırılır. Özellikle kalabalık soru kalıplarında ilk sıraya gelen örnekler diğerlerini dışarıda bırakmaz.
+- **Çok turlu denetim.** Fiyat, tarih, süre veya katılımcı sayısı değişirse Doku tanıdığı görevlerde ilgili değerleri yeniden hesaplar. Excel, SQL ve Python örneklerini çalıştırmadan inceler. Doğrulayamadığı turu ve gerekçeyi gösterir.
+- **Sınanabilen kısmı görme.** Bir tarife önerilen kahve oranı seçimdir. Doku, sonraki iki kişilik ölçünün bu oranla tutarlı olup olmadığını kontrol eder. Raporda bu ayrımı görebilirsiniz.
 
 ## İlk taramanızı yapın
 
@@ -55,7 +61,7 @@ Bir eğitim dosyasında aynı soru farklı kişi adlarıyla kaç kez sorulmuş? 
 
 [19 denetimin kapsamı](KULLANIM.md#neler-sınanır) · [Benzerlik ölçütleri](KULLANIM.md#ortak-metinler-ve-yanıtlar) · [Çok turlu konuşmalar](KULLANIM.md#çok-turlu-konuşmalar)
 
-### v3.14’te bir örnek hesap
+### Kaynak metindeki hesabı doğrulama
 
 Belgede bir payın **%15** olduğu yazıyor. Yanıt, “Örneğin 200 birim varsa bu pay 30 birimdir.” diyor. Doku bu örnekte 200 × 15 / 100 işlemini doğrular ve gerekçesini rapora ekler. Sonucu **31** olarak değiştirirseniz kayıt incelemeye düşer. Aynı yanıtın başka bir cümlesinde kaynaksız bir sayı bulunursa o sayı ayrıca değerlendirilir.
 

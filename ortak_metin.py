@@ -2,13 +2,11 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
-import json
 import re
 
 import benzer
 import celiski
 import metin
-from veri import wrap
 
 TOOLS = {
     'paragraf': ('Paragraf tekrarı', 'Bağlam, soru veya düz metinde en az 25 ardışık ortak kelime'),
@@ -109,6 +107,7 @@ class Matches:
     def __init__(self, enabled):
         self.items={k:{} for k in TOOLS if k in enabled}
         self.limited=set()
+        self.order={}
 
     def include(self,key,r):
         self.items[key][r]={'adet':0,'eslesmeler':[],'incele':False,'turler':[], 'uyarilar':[]}
@@ -124,7 +123,7 @@ class Matches:
         hits=item['eslesmeler']
         hits.append(dict(eslesen=other,tur=kind,incele=review,**detail))
         if len(hits)>LIMIT:
-            hits.sort(key=rank)
+            hits.sort(key=self.rank)
             hits.pop()
 
     def result(self,key,r):
@@ -133,14 +132,14 @@ class Matches:
             return None
         if not entry['adet']:
             return 'gecti',LABELS[key]
-        hits=sorted(entry['eslesmeler'],key=rank)
+        hits=sorted(entry['eslesmeler'],key=self.rank)
         info=dict(adet=entry['adet'],eslesmeler=hits,turler=entry['turler'],uyarilar=entry['uyarilar'],eslesen=hits[0]['eslesen'])
         return ('incele' if entry['incele'] else 'gecti',
                 f"{entry['adet']} eşleşme · #{info['eslesen']} · {hits[0]['tur']}",info)
 
 
-def rank(x):
-    return (not x['incele'],-x.get('benzerlik',0),-x.get('kelime',0),x['eslesen'])
+    def rank(self,x):
+        return (not x['incele'],-x.get('benzerlik',0),-x.get('kelime',0),self.order[x['eslesen']])
 
 
 def paragraph(found, index, r, text):
@@ -287,13 +286,11 @@ def build(rows,pair,enabled,progress,total):
     found=Matches(enabled)
     sources=Passages(PASSAGE) if 'paragraf' in enabled else None
     answers=Answers(found) if 'yanit_benzer' in enabled or 'celiski' in enabled else None
-    for i,(r,body,err) in enumerate(rows,1):
+    for i,(r,d) in enumerate(benzer.ordered(rows,progress,total),1):
         if i%128==0:
             progress(i,total,'Ortak metinler ve yanıtlar karşılaştırılıyor')
-        if err and err.startswith('JSON ·'):
-            continue
-        d=wrap(json.loads(body))
         q,a=pair(d)
+        found.order[r]=(not bool(q),i)
         ctx,question,_,_=metin.context(d,q)
         # Üretilmiş kod, hesap ve şema şablonlarını eski araçlar inceler.
         template=(d.get('origin')=='programmatic' and d.get('category') in

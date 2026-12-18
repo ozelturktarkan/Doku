@@ -7,6 +7,8 @@ from zlib import crc32
 import json
 import re
 
+from kalite import input_data
+
 from metin import lower, context
 from veri import wrap
 
@@ -101,17 +103,27 @@ def background(d):
     return key(json.dumps(meta,ensure_ascii=False,sort_keys=True)) if meta else b''
 
 
-def build(rows,pair,progress,total):
-    """Tüm dosya üzerinden aday bulur. Dar kapsamda da önceki satırları görür."""
-    exact={};contexts={};candidates=defaultdict(list);samples={}
-    matched={}
-    cache=lru_cache(maxsize=512)(shingles)
+def ordered(rows, progress, total):
+    """Dosya konumunu yalnızca sonuç adresi olarak kullan. İçerik önce gelir."""
+    records=[]
     for i,(r,body,err) in enumerate(rows,1):
-        if i%128==0:
-            progress(i,total,'Benzer sorular karşılaştırılıyor')
+        if i%256==0:
+            progress(i,total,'İçerik dizini hazırlanıyor')
         if err and err.startswith('JSON ·'):
             continue
         d=wrap(json.loads(body))
+        content=input_data(d,'puan',[])
+        content.pop('id',None)
+        canonical=json.dumps(content,ensure_ascii=False,sort_keys=True,separators=(',',':'))
+        records.append((key(canonical),str(d.get('id','')),r,body))
+    records.sort()
+    for _,_,r,body in records:
+        yield r,wrap(json.loads(body))
+
+
+def samples_by_content(rows,pair,progress,total):
+    samples=[]
+    for r,d in ordered(rows,progress,total):
         q,a=pair(d)
         if not isinstance(q,str) or not isinstance(a,str) or not q.strip() or not a.strip():
             continue
@@ -120,10 +132,31 @@ def build(rows,pair,progress,total):
         if not text:
             continue
         ans=normalize(a)
-        ident=key(text)
         bg=background(d)
         evidence=key(normalize(ctx)) if ctx else b''
+        samples.append((bg,evidence,text,len(ans),ans,len(question),question,key(a),r))
+    # Kararlı sıralamada tam eşitlikler içerik dizinindeki sıralarını korur.
+    samples.sort(key=lambda item:item[:-1])
+    return samples
+
+
+def build(rows,pair,progress,total):
+    """Uyarı verebilecek çiftler ile bilgi amaçlı şablonları ayrı tara."""
+    exact={}; contexts={}; samples={}; matched={}
+    cache=lru_cache(maxsize=1024)(shingles)
+    # Aynı değişken dizisi içinde sözcüklerin ters dizini. Bir satır önceki
+    # komşusuna göre elenmez. Kova uzunluğu veya ilk k aday sınırı yoktur.
+    words_by_input=defaultdict(list)
+    templates=defaultdict(list)
+    ordered_samples=samples_by_content(rows,pair,progress,total)
+    groups=Counter((x[0],tuple(VARIABLE.findall(x[2]))) for x in ordered_samples)
+    for i,record in enumerate(ordered_samples,1):
+        bg,evidence,text,_,ans,_,question,raw_key,r=record
+        if i%128==0:
+            progress(i,total,'Benzer sorular karşılaştırılıyor')
+        ident=key(text)
         namespace=(bg,evidence)
+        ctx=bool(evidence)
         if ctx:
             # İki tarafı da kaydet. Yanıtsız soru örneklerini tekrar olarak cezalandırma.
             record,ref=contexts.setdefault((bg,ident),(r,evidence))
@@ -147,19 +180,32 @@ def build(rows,pair,progress,total):
             continue
         if ctx or len(text)<12 or len(text)>2500 or len(ans)>4000:
             continue
-        keys=[(bg,v) for v in features(text)]
+        group=(bg,tuple(VARIABLE.findall(text)))
+        words=set(TOKEN.findall(text))
         hits=Counter()
-        for k in keys:
-            bucket=candidates[k]
-            if len(bucket)<48:
+        if groups[group]>1:
+            for token in words:
+                bucket=words_by_input[group,token]
                 hits.update(bucket)
                 bucket.append(r)
+        # %95 toplam için soru puanı >= 10/11. Karakter puanı 1 olsa
+        # bile sözcük Dice oranı >= 23/33 olmalı. Alt sınırda eşitlik dahil.
+        candidates=[ref for ref,n in hits.items()
+                    if 66*n>=23*(len(words)+samples[ref][4])]
+        # Daha düşük puanlı şablonlar bilgi amaçlıdır. Örnekleme yalnız
+        # bu ikinci taramaya uygulanır, hiçbir uyarıyı perdeleyemez.
+        hints=Counter()
+        for v in features(text):
+            bucket=templates[bg,v]
+            hints.update(bucket)
+            bucket.append(r)
+        extra=[ref for ref,count in hints.most_common(8)
+               if count>=2 or len(text)<=24]
+        samples[r]=(text,ans,question,raw_key,len(words),i)
         best=None
-        samples[r]=(text,ans,question,key(a))
-        for ref,count in hits.most_common(8):
-            if count<2 and len(text)>24:
-                continue
-            oldq,olda,_,_=samples[ref]
+        warnings=[]
+        for ref in sorted(set(candidates+extra),key=lambda n:samples[n][5]):
+            oldq,olda,old_question,old_key,_,rank=samples[ref]
             if abs(len(text)-len(oldq))>.35*max(len(text),len(oldq)):
                 continue
             if abs(len(ans)-len(olda))>.45*max(len(ans),len(olda)):
@@ -169,22 +215,31 @@ def build(rows,pair,progress,total):
                 continue
             asim=score(ans,olda,cache)
             sim=.55*qsim+.45*asim
-            if sim>=.85 and asim>=.70 and (not best or sim>best[0]):
-                best=(sim,ref,oldq)
-        if best:
-            sim,ref,oldq=best
+            if sim<.85 or asim<.70:
+                continue
             reason=different_inputs(text,oldq)
             if sim>=.95 and not reason:
-                _,old_answer,old_question,old_key=samples[ref]
-                why=variant(text,ans,oldq,old_answer,question,old_question,samples[r][3]==old_key)
-                if why:
-                    matched[r]=result('varyant',ref,sim,why,'Aynı eğitim grubunda tutun. Çeşitliliği örnekleme sırasında değerlendirin.')
-                else:
-                    matched[r]=result('yakin',ref,sim,'Soru ve yanıt metinleri çok yakın.',
-                                      'Adları ve koşulları karşılaştırın. Otomatik silmeyin.')
+                why=variant(text,ans,oldq,olda,question,old_question,raw_key==old_key)
+                if not why:
+                    warnings.append((-sim,rank,ref))
+                    continue
+                item=result('varyant',ref,sim,why,'Aynı eğitim grubunda tutun. Çeşitliliği örnekleme sırasında değerlendirin.')
             else:
-                matched[r]=result('sablon',ref,sim,reason or 'Benzer soru ve yanıt kalıbı.',
-                                  'Şablon çeşitliliğini inceleyin. Bu eşleşme tek başına hata sayılmaz.')
+                item=result('sablon',ref,sim,reason or 'Benzer soru ve yanıt kalıbı.',
+                            'Şablon çeşitliliğini inceleyin. Bu eşleşme tek başına hata sayılmaz.')
+            if best is None or sim>best[0]:
+                best=sim,item
+        if warnings:
+            warnings.sort()
+            neg,_,ref=warnings[0]
+            item=result('yakin',ref,-neg,'Soru ve yanıt metinleri çok yakın.',
+                        'Adları ve koşulları karşılaştırın. Otomatik silmeyin.')
+            item[2].update(adet=len(warnings),eslesmeler=[
+                dict(eslesen=peer,benzerlik=round(-score_value*100,1),tur=LABELS['yakin'],incele=True)
+                for score_value,_,peer in warnings[:50]])
+            matched[r]=item
+        elif best:
+            matched[r]=best[1]
     return matched
 
 

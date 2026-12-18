@@ -1396,7 +1396,7 @@ class Tests(unittest.TestCase):
                              dict(role='assistant',content="9'e böl."),dict(role='tool',content="2'e")]}
         m=self.add('\n'.join(json.dumps(x) for x in [example,dict(soru="5'te",yanıt="1'de"),dict(soru="Soru",yanıt="Yanıt")]))
         s=self.op(m,'screen',checks=['sayi_eki'])
-        self.assertEqual(s['version'],'3.14')
+        self.assertEqual(s['version'],'3.15')
         self.assertEqual(s['counts'],dict(gecti=1,incele=1,ayir=0,atla=1))
         self.assertEqual(s['suffixes']['issues'],5)
         self.assertEqual(s['suffixes']['checked'],8)
@@ -1619,6 +1619,95 @@ assert abs(average(list(range(10)))[0] - sum(range(2))/2) < 1e-9"""
                 self.assertEqual(self.row(state['result']),{'x':2})
             finally:
                 srv.shutdown()
+
+    def test_order_independent_similarity_with_dense_buckets(self):
+        import benzer
+        import random
+        # Her sorunun bütün küçük imzaları çakışsa da eşik üstündeki
+        # çift, yüzlerce şablonun arasından bulunmalı.
+        stem='Aşağıdaki bilgilerden hareketle sırayla her bir koşulu denetleyip gerekçesiyle sonucu yazın. '
+        answer='Önce verilen koşulları tek tek karşılaştırdım ve kalan seçeneği doğruladım. '
+        data=[dict(soru=stem+str(i)+' kutu var.',yanıt=answer+'Kutu sayısı '+str(i)) for i in range(110)]
+        data.extend([dict(soru=stem+'Mavi kalem hangi masadadır'+end,yanıt=answer+'İkinci masada.')
+                     for end in (' acaba?', ' acaba ki?', ' acaba ya?')])
+        def links(order):
+            rows=[(i+1,veri.dump(dict(data[j],id=str(i))),None) for i,j in enumerate(order)]
+            with patch.object(benzer,'features',return_value=[1,2]):
+                found=benzer.build(iter(rows),doku.on_eleme.pair,lambda *args:None,len(rows))
+            return {(order[i-1],order[h['eslesen']-1],h['benzerlik'])
+                    for i,(state,reason,detail) in found.items() if state=='incele'
+                    for h in detail.get('eslesmeler',[])}
+        seq=list(range(len(data)))
+        reference=links(seq)
+        self.assertEqual(len(reference),3)
+        self.assertEqual(reference,links(seq[::-1]))
+        random.Random(42).shuffle(seq)
+        self.assertEqual(reference,links(seq))
+
+    def test_context_and_answer_permutations(self):
+        import benzer
+        import itertools
+        data=[dict(soru='Nerede?',yanıt=a,context=c) for a,c in
+              [('Ankara','Kayıt A'),('İzmir','Kayıt A'),('Bursa','Kayıt B')]]
+        def links(sequence):
+            rows=[(i+1,veri.dump(data[j]),None) for i,j in enumerate(sequence)]
+            found=benzer.build(iter(rows),doku.on_eleme.pair,lambda *args:None,len(rows))
+            return {(sequence[i-1],sequence[d['eslesen']-1],d['tur']) for i,(_,_,d) in found.items()}
+        expected=links([0,1,2])
+        self.assertIn('cevap',{k for _,_,k in expected})
+        self.assertIn('cift',{k for _,_,k in expected})
+        for order in itertools.permutations(range(3)):
+            self.assertEqual(links(order),expected)
+
+    def test_changed_quantities_and_reject_new_conditions(self):
+        from diyalog import check
+        pairs=[('Manavdan 2 kg elma, kilosu 30 TL. 4 kg da muz, kilosu 20 TL. Toplam?',
+                'Elma 2 × 30 = 60 TL. Muz 4 × 20 = 80 TL. Toplam 140 TL.'),
+               ('Muzu 4 değil 2,5 kg alacağım.',
+                'Elma 60 TL. Muz 2,5 × 20 = 50 TL. Toplam 110 TL.'),
+               ('Elma kilosu 30 değil 35 oldu.',
+                'Elma 2 × 35 = 70 TL. 2,5 kg muz 50 TL. Toplam 120 TL.')]
+        saved=pairs.copy()
+        self.assertEqual(check(pairs,True)[0],'gecti')
+        for i,slot,old,new in [(0,1,'×','÷'),(0,0,'30','31'),(1,1,'2,5','3,5'),
+                               (2,1,'120','125'),(2,1,'TL','kg'),(2,0,'35','35 ama 5 TL indirim de var')]:
+            modified=pairs.copy()
+            msg=list(pairs[i])
+            msg[slot]=msg[slot].replace(old,new)
+            modified[i]=tuple(msg)
+            report=check(modified,True)
+            self.assertEqual(report[0],'incele')
+            self.assertEqual(report[2]['turlar'][i]['durum'],'incele')
+            self.assertTrue(all(t['durum']=='atla' for t in report[2]['turlar'][i+1:]))
+        self.assertEqual(saved,pairs)
+
+    def test_query_filter_without_sql_execution(self):
+        from diyalog import check
+        pairs=[("kisiler adında bir tablom var. Sütunları ad, il ve tarih. Son sütun tarih türünde ve boş değer yok. İzmir'deki kayıtlar için SQL?",
+                "```sql\nSELECT ad, il, tarih FROM kisiler WHERE il = 'İzmir';\n```"),
+               ("Yanlış, Bursa'dakiler lazım.", "```sql\nSELECT ad, il, tarih FROM kisiler WHERE il = 'Bursa';\n```"),
+               ('En yeni en üstte sıralansın.', "```sql\nSELECT ad, il, tarih FROM kisiler WHERE il = 'Bursa' ORDER BY tarih DESC;\n```")]
+        with patch('sqlite3.connect',side_effect=AssertionError('SQL yürütülmemeli')):
+            self.assertEqual(check(pairs,True)[0],'gecti')
+            for value in ['ASC','DESC; SELECT 1','DESC --','DESC LIMIT 1']:
+                changed=(pairs[-1][0],pairs[-1][1].replace('DESC',value))
+                self.assertEqual(check(pairs[:-1]+[changed],True)[0],'incele')
+
+    def test_static_longest_word(self):
+        from cozum.kelime_kodu import verify
+        src='''```python
+def en_uzun_kelime(kelimeler):
+    return max(kelimeler, key=len, default=None)
+
+print(en_uzun_kelime(["kitap","çiçek"]))  # kitap
+```'''
+        with patch('builtins.exec',side_effect=AssertionError('Kod yürütülmemeli')):
+            self.assertIn('kitap',verify(src,False))
+            for old,new in [('max','min'),('# kitap','# çiçek'),('None','0'),
+                            ('def ','import os\ndef '),('print','eval'),('len','str')]:
+                with self.assertRaises((ValueError,SyntaxError)):
+                    verify(src.replace(old,new),False)
+
 
 if __name__=='__main__':
     unittest.main(verbosity=2)

@@ -1,4 +1,4 @@
-# Türk Veri İşleme Dokusu v3.14 · Kullanım rehberi
+# Türk Veri İşleme Dokusu v3.15 · Kullanım rehberi
 
 **BASLAT.bat** dosyasını çift tıklayın. Tarayıcıda [Doku](http://127.0.0.1:8787/) açılır. Aynı bağlantı noktasında Doku zaten çalışıyorsa tarayıcıda yeniden açılır. Durdurmak için **DURDUR.bat** dosyasını çalıştırın. Açık bir iş varsa önce tamamlanmasını bekleyin veya arayüzden iptal edin.
 
@@ -222,9 +222,31 @@ Kayıt ayrıntısında kesiti, nedenini ve öneriyi okuyun. İleti ve karakter s
 * **Bağlam** için `bağlam`, `baglam`, `context` alanları veya sorudaki ayrı “Bağlam” ve “Soru” başlıkları kullanılır. Doku bazı sayı yazımlarını, yıllardan hesaplanan süreleri ve adlara gelen ekleri hesaba katar. `rag_qa_unanswerable` etiketinde eksik bilgiye işaret eden bir ifade arar. Denetim, her iddiayı anlamsal olarak doğrulamaz. Örneğin doğru bir çıkarım kaynakta açıkça yazmayabilir.
 * **Benzerlik** sonucunda eşleşen satırın numarasını seçerek iki kaydı karşılaştırın. `benzer.eslesen` diğer satırı, varsa `benzer.benzerlik` metin benzerliğini yüzde olarak gösterir. Eşleşmeler dosya içindedir. Filtreli tarama da adayları tüm dosyada arar. Aynı sorunun farklı kaynaklarla eşleştiği kayıtlar **Aynı soru, farklı bağlam** grubunda gösterilir. Eğitim ve değerlendirme ayrımında bunları bir arada tutmayı düşünün. Aynı soru ve bağlama verilen farklı yanıtlar, birden fazla doğru yanıt mümkün olduğu için incelemeye sunulur.
 
-Yaklaşık arama, bağlamsız 12–2.500 karakterlik sorularda ve en çok 4.000 karakterlik yanıtlarda ortak sözcük çiftleri ve beş karakterlik parçalarla aday seçer. Her parçada en fazla 48 kayıt tutulur ve en fazla sekiz aday puanlanır. Bu sınırlar büyük dosyalarda tüm çiftleri karşılaştırma maliyetini düşürür. Bazı tekrarlar kaçabilir. Diğer uzunluklarda ve bağlamlı sorularda normalize edilmiş soru eşitliği aranır.
+**v3.15** önce içeriğe göre kararlı bir sıra kurar. Yaklaşık arama bağlamsız, 12–2.500 karakterlik sorular ve en çok 4.000 karakterlik yanıtlar için uygulanır. Diğer uzunluklarda ve kaynak bağlamı olan sorularda normalize edilmiş soru eşitliği aranır. Sistem iletileri, konuşma geçmişi ve araç tanımları ayrımı korunur.
+
+- Uyarı verebilecek yakın sorularda aynı sayı ve işlem dizisini paylaşan adaylar sözcüklere göre dizinlenir. Bir kelimenin yalnızca ilk 48 kaydıyla sınırlama kaldırıldı. Toplam puanın %95’e erişmesi için soru puanının en az 10/11 olması gerekir. Karakter benzerliği tam olsa bile sözcük Dice oranının en az 23/33 olması gerekir. Doku bu alt sınırın altındakileri erken eler.
+- Bilgilendirici şablonlar için ortak sözcük çiftleri ve beş karakterlik parçalarla en fazla sekiz ek aday denenir. Bu ek seçim, uyarı verebilecek adayları sınırlandırmaz. Yoğun ve birbirine çok benzeyen veri kümelerinde maliyet artabilir.
+- Aynı soru ve bağlamın tekrarlarında bir temsilciyle karşılaştırma yapılır. Yakın soru ve yanıt çiftleri içerik sırasında bir yönde raporlanır. Birden çok yakın eşleşme varsa `adet` ve en yüksek puanlı 50 `eslesmeler` ayrıntısı görülür. Satır numaraları her zaman açılan dosyayı gösterir. Dosya sırasını değiştirince karşılaştırmayı aynı içerik veya değişmeyen kimlikler üzerinden yapın.
+- Paragraf, yanıt ve çelişki denetimleri de sınırlarını içerik sırasına göre uygular. **Tam tekrar** ayrı bir denetimdir. Bire bir kopyalarda ilk dosya satırını göstermeyi sürdürür.
 
 Metin benzerliği, üç karakterlik parçaların ve sözcüklerin Dice benzerliklerini %70 ve %30 ağırlıkla birleştirir. Sonuçta sorunun ağırlığı %55, yanıtın %45’tir. Soru için en az %80, yanıt için %70 ve toplamda %85 aranır. Toplam %95 ve üstünde **Çok benzer kayıt** uyarısı verilir. Değişen sayılar, işlem işaretleri, tanınan kıyas önermeleri veya Python girdileri genellikle **Benzer şablon** olarak gösterilir. Şablonlar bilgi amaçlıdır. Birebir kopyalar ayrıca **Tam tekrar** denetiminden geçer.
+
+### Çok turlu konuşmalarda yeni denetimler
+
+**Hesap** denetimi tanıdığı kısa konuşmalarda kullanıcı girdilerini tur sırasıyla işler. Örneğin önce miktarın, ardından birim fiyatın düzeltildiği bir alışverişte son fiyatla yeni miktarı birlikte kullanır. Bir zincirin bir halkası doğrulanamazsa o tur incelemeye düşer ve bağlı devamı atlanır. Bu denetim veriyi değiştirmez.
+
+| Kapsam | Sınanan noktalar |
+|---|---|
+| Okuma planı, gezi ve kamp, otobüs | Gün sayısı, kalan günler, yol, konaklama maliyeti ve koltuk kapasitesi |
+| Alışveriş, ortak faturalar, çekiliş | Güncellenen tutarlar, orantılı ve eşit paylar, kişi sayısı ve bütçe sınırı |
+| Fayans, kahve, saat dilimi | Alan, yukarı yuvarlama, aynı oranı koruma, soruda verilen UTC farkları |
+| Kısa hesaplar | Yüzde, hız, karekök, ortak payda ve yalnızca sonuç isteği |
+| Excel ve SQL | Sütunlar, karşılaştırma işleci, şehir, tam formül veya tek SELECT ifadesi ve sıralama |
+| Python | En uzun sözcüğü bulan işlev ve sınıfın tanınan sözdizimi ağacı, örnek girdilerin beklenen çıktısı |
+
+`kontroller.hesap.turlar` bölümündeki `kapsam` alanı, sonuç ile yalnızca bir koşulun doğrulanmasını ayırır. Kullanıcının vermediği bir hız, demleme süresi veya fire payı bir varsayım olabilir. Önerinin uygunluğu hakkında karar verilmez. Serbest anlatımın tamamı, eşdeğer tüm kodlar veya her tür hesap bu kurallarla doğrulanamaz. Yeni kalıplarda inceleme gerekebilir. Yeni denetimler en fazla 4.096 karakterlik iletiler ve tanınan üç veya dört turlu bağlamlar içindir. Veri içindeki komutlar, sorgular ve formüller çalıştırılmaz.
+
+Karşı örnekleri yerel kopyalar üzerinde sınamak için tanınan konuşmalar içeren bir dosyada `python3 tests/cok_turlu_kontrol.py DOSYA.jsonl` komutunu kullanabilirsiniz. Bu test, hedef örnekler için sayıları değiştirir ve yanıtları başka turlarla değiştirir. Eşdeğer bir değişikliğin de kabul edilebileceğini göz önünde bulundurun.
 
 ### JSON onarımı
 

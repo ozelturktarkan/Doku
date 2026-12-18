@@ -26,7 +26,7 @@ import sayi_eki
 from islem import safe_filename
 from veri import OUT, TMP, blank, describe, dump, get, parse, put, raw_issue, refresh_issues, scope, wrap
 
-VERSION = '3.14'
+VERSION = '3.15'
 TOOLS = {
     'yapi': ('Kayıt ve yanıt', 'Bozuk satır, boş soru, eksik yanıt ve ileti yapısı'),
     'tekrar': ('Tam tekrar', 'Dosya genelinde ilk eşleşen kaydın numarası'),

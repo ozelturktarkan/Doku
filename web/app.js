@@ -321,7 +321,7 @@ function scoreTarget(){
 function limits(){
  return '<div class="q-limits">'+rubric.map(({label,maximum,description})=>`<div title="${esc(description)}"><span>${esc(label)}</span><b>${maximum}</b></div>`).join('')+'</div>'
 }
-/* Doku v3.14 · Çevrimdışı ön eleme */
+/* Doku v3.15 · Çevrimdışı ön eleme */
 function screenCell(row){
  if(!m.eleme)return ''
  const label=states[row.state]
@@ -333,7 +333,7 @@ function screening(){
  const options=Object.entries(checks).map(([k,[name,hint]])=>
   `<label class="screen-choice"><input type="checkbox" id="check-${k}" ${!old||!Object.hasOwn(old.tools,k)||old.checks.includes(k)?'checked':''}><span>${esc(name)}<small>${esc(hint)}</small></span></label>`).join('')
  dialog('Ön eleme denetimleri','select',
-  `<div class="line"><h3>Türk Veri İşleme Dokusu · v3.14</h3><span class="grow"></span><span class="pill">Model gerekmez</span></div>`+
+  `<div class="line"><h3>Türk Veri İşleme Dokusu · v3.15</h3><span class="grow"></span><span class="pill">Model gerekmez</span></div>`+
   help('Yalnızca bu bilgisayarda çalışır. Veri setindeki kod ve araçlar çalıştırılmaz. Kayıtlar ve puanlar değişmez.')+
   scopeUI()+`<div class="screen-options">${options}</div>`+
   help('Her taramada bozuk JSON satırları işaretlenir. '+(old?'Yeni tarama son raporun yerini alır. ':'')+'Anlamsal doğruluk için daha sonra yerel modelle puanlayabilirsiniz.'),
@@ -445,6 +445,11 @@ function overlapSummary(s){
   '<div class="screen-stats"><div class="screen-stat"><span>Denetim</span><span>Eşleşen</span><span>'+(full?'Çift':'Bağlantı')+'</span></div>'+rows+'</div></details>'
 }
 function textDetails(k,x,r){
+ if(k==='benzer'&&x.eslesmeler?.length){
+  const note=x.adet>x.eslesmeler.length?' · En yüksek puanlı '+fmt(x.eslesmeler.length)+' eşleşme gösteriliyor':''
+  return '<p>'+esc(x.gerekce)+'</p>'+help(x.oneri)+'<p>'+fmt(x.adet)+' yakın kayıt'+note+'</p>'+
+   x.eslesmeler.map(i=>btn('similarRows','#'+fmt(i.eslesen)+' ile karşılaştır · %'+fmt(i.benzerlik),'compare','tinted','data-r="'+r+'" data-ref="'+i.eslesen+'"')).join(' ')
+ }
  if(x.eslesmeler?.length){
   const extra=x.adet>x.eslesmeler.length?' · İlk '+fmt(x.eslesmeler.length)+' gösteriliyor':''
   const items=x.eslesmeler.map(i=>{
@@ -496,7 +501,7 @@ function turnDetails(x){
  return '<details class="q-source solution-pair" open><summary>Tur tur sonuç doğrulama</summary>'+
   x.turlar.map(t=>{
    const base=t.dayanak?' · '+fmt(t.dayanak)+'. tura bağlı':''
-   const values=t.beklenen!=null?'<p>Hesaplanan</p><pre>'+esc(t.beklenen)+'</pre>'+
+   const values=t.beklenen!=null?'<p>'+(t.kapsam==='koşul'?'Sınanan koşul':'Beklenen')+'</p><pre>'+esc(t.beklenen)+'</pre>'+
      (t.okunan!=null?'<p>Yanıttan okunan</p><pre>'+esc(t.okunan)+'</pre>':''):''
    return '<div><strong>'+fmt(t.tur)+'. tur'+base+' · '+esc(states[t.durum])+'</strong>'+
      '<p>'+esc(t.gerekce)+'</p>'+values+(t.esitlik?'<small>'+fmt(t.esitlik)+' sayısal eşitlik denetlendi.</small>':'')+'</div>'

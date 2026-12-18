@@ -4,7 +4,7 @@ import re
 import cozum
 import baglam
 import metin
-from cozum import takip
+from cozum import takip, sohbet
 from cozum.ortak import Result
 import hesap
 import odeme
@@ -61,6 +61,9 @@ def check(pairs,required,separate_payments=False):
         return 'incele','Soru ve yanıtlar tur sırasıyla eşleştirilemedi.',{'cozuldu':False}
     if len(pairs)>MAX_TURNS:
         return 'incele',f'{MAX_TURNS} tur sınırı aşıldı. Tüm sohbet doğrulanmadı.',{'cozuldu':False}
+    custom = sohbet.check(pairs)
+    if custom is not None:
+        return custom
     reports = []
     base = None
     for n,(q,a) in enumerate(pairs,1):
